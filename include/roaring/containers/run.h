@@ -692,9 +692,11 @@ nruns_greater);
  */
 static inline void run_container_shift_tail(run_container_t *run, int32_t count,
                                             int32_t distance) {
+    assert(count >= 0 && count <= run->n_runs);   // the tail exists
+    assert(run->n_runs - count + distance >= 0);  // left shift stays in bounds
     if (distance > 0) {
-        if (run->capacity < count + distance) {
-            run_container_grow(run, count + distance, true);
+        if (run->capacity < run->n_runs + distance) {
+            run_container_grow(run, run->n_runs + distance, true);
         }
     }
     int32_t srcpos = run->n_runs - count;

@@ -217,6 +217,26 @@ DEFINE_TEST(remove_range_test) {
     run_container_free(run);
 }
 
+// Shifting the tail right must make room for all the runs, not just the
+// ones being shifted.
+DEFINE_TEST(shift_tail_right_grows_for_all_runs_test) {
+    run_container_t* run = run_container_create_given_capacity(4);
+    assert_non_null(run);
+    for (uint16_t v = 0; v < 40; v += 10) {
+        run_container_add(run, v);  // four separate runs
+    }
+    assert_int_equal(run->n_runs, 4);
+    assert_int_equal(run->capacity, 4);
+
+    run_container_shift_tail(run, 1, 2);  // move the last run 2 places right
+
+    assert_int_equal(run->n_runs, 6);
+    assert_true(run->capacity >= run->n_runs);
+    assert_int_equal(run->runs[5].value, 30);
+    assert_int_equal(run->runs[5].length, 0);
+    run_container_free(run);
+}
+
 DEFINE_TEST(shrink_to_fit_answers_bytes_test) {
     test_track_memory();
     run_container_t* run = run_container_create_given_capacity(100);
@@ -286,6 +306,7 @@ int main() {
         cmocka_unit_test(to_uint32_array_test),
         cmocka_unit_test(select_test),
         cmocka_unit_test(remove_range_test),
+        cmocka_unit_test(shift_tail_right_grows_for_all_runs_test),
         cmocka_unit_test_teardown(shrink_to_fit_answers_bytes_test,
                                   test_reset_memory_hook_teardown),
         cmocka_unit_test_teardown(
