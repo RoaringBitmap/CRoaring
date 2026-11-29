@@ -1248,7 +1248,7 @@ bool bitset_container_select(const bitset_container_t *container,
                              uint32_t *start_rank, uint32_t rank,
                              uint32_t *element) {
     int card = bitset_container_cardinality(container);
-    if (rank >= *start_rank + card) {
+    if ((uint64_t)rank - *start_rank >= (uint32_t)card) {
         *start_rank += card;
         return false;
     }

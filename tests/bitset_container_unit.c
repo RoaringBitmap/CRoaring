@@ -314,6 +314,44 @@ DEFINE_TEST(select_test) {
     bitset_container_free(B);
 }
 
+DEFINE_TEST(select_overflow_test) {
+    bitset_container_t* b = bitset_container_create();
+    assert_non_null(b);
+    bitset_container_add_from_range(b, 0, 0x10000, 1);
+    const uint32_t starts[] = {UINT32_MAX - 65536, UINT32_MAX - 65535,
+                               UINT32_MAX};
+    const uint32_t offsets[] = {0, 63, 64, 511, 512, 65535};
+    for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]); ++i) {
+        for (size_t j = 0; j < sizeof(offsets) / sizeof(offsets[0]); ++j) {
+            if ((uint64_t)starts[i] + offsets[j] > UINT32_MAX) continue;
+            uint32_t start_rank = starts[i];
+            uint32_t rank = start_rank + offsets[j];
+            uint32_t element = UINT32_MAX;
+            assert_true(
+                bitset_container_select(b, &start_rank, rank, &element));
+            assert_int_equal(element, offsets[j]);
+            assert_int_equal(start_rank, rank);
+        }
+        if (i != 0) {
+            const uint32_t ranks[] = {0, starts[i] - 1};
+            for (size_t j = 0; j < sizeof(ranks) / sizeof(ranks[0]); ++j) {
+                uint32_t start_rank = starts[i];
+                uint32_t element = UINT32_MAX;
+                assert_false(bitset_container_select(b, &start_rank, ranks[j],
+                                                     &element));
+                assert_int_equal(start_rank, (uint32_t)(starts[i] + 65536));
+                assert_int_equal(element, UINT32_MAX);
+            }
+        }
+    }
+    uint32_t start_rank = starts[0];
+    uint32_t element = UINT32_MAX;
+    assert_false(bitset_container_select(b, &start_rank, UINT32_MAX, &element));
+    assert_int_equal(start_rank, UINT32_MAX);
+    assert_int_equal(element, UINT32_MAX);
+    bitset_container_free(b);
+}
+
 DEFINE_TEST(min_max_test) {
     bitset_container_t* B = bitset_container_create();
     assert_non_null(B);
@@ -346,6 +384,7 @@ int main() {
         cmocka_unit_test(andnot_test),
         cmocka_unit_test(to_uint32_array_test),
         cmocka_unit_test(select_test),
+        cmocka_unit_test(select_overflow_test),
         cmocka_unit_test(min_max_test),
         cmocka_unit_test(test_bitset_compute_cardinality),
     };
