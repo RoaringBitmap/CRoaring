@@ -324,13 +324,7 @@ static void ensure_container_capacity(roaring64_bitmap_t *r, uint64_t extra) {
         }
         new_capacity = grown;
     }
-    uint64_t increase = new_capacity - r->capacity;
-    r->containers = (container_t **)roaring_realloc(
-        r->containers, new_capacity * sizeof(container_t *));
-    memset(r->containers + r->capacity, 0, increase * sizeof(container_t *));
-    r->typecodes = (uint8_t *)roaring_realloc(r->typecodes,
-                                              new_capacity * sizeof(uint8_t));
-    r->capacity = new_capacity;
+    grow_containers_to(r, new_capacity);
 }
 
 // Frees a slot (it does not free the container in it).
