@@ -1745,7 +1745,7 @@ static inline container_t *container_ixor(container_t *c1, uint8_t type1,
  * If the returned pointer is identical to c1, then the container has been
  * modified.
  * If the returned pointer is different from c1, then a new container has been
- * created and the caller is responsible for freeing it.
+ * created. The original container is freed by container_lazy_ixor.
  * The type of the first container may change. Returns the modified
  * (and possibly new) container
  *
