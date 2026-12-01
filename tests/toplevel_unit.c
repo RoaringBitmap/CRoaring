@@ -3790,6 +3790,28 @@ DEFINE_TEST(select_test) {
     free(input);
 }
 
+DEFINE_TEST(select_full_bitmap_test) {
+    roaring_bitmap_t *bm =
+        roaring_bitmap_from_range(0, UINT64_C(0xffff0000), 1);
+    assert_non_null(bm);
+    // Keep the prefix compact, but make the final container a bitset.
+    for (uint64_t value = UINT64_C(0xffff0000); value <= UINT32_MAX; ++value) {
+        roaring_bitmap_add(bm, (uint32_t)value);
+    }
+    assert_bitmap_validate(bm);
+    assert_int_equal(roaring_bitmap_get_cardinality(bm), UINT64_C(1) << 32);
+    assert_int_equal(bm->high_low_container.typecodes[UINT16_MAX],
+                     BITSET_CONTAINER_TYPE);
+    const uint32_t ranks[] = {0, 0xfffeffff, 0xffff0000, 0xffff0200,
+                              UINT32_MAX};
+    for (size_t i = 0; i < sizeof(ranks) / sizeof(ranks[0]); ++i) {
+        uint32_t element = 0;
+        assert_true(roaring_bitmap_select(bm, ranks[i], &element));
+        assert_int_equal(element, ranks[i]);
+    }
+    roaring_bitmap_free(bm);
+}
+
 DEFINE_TEST(test_maximum_minimum) {
     for (uint32_t mymin = 123; mymin < 1000000; mymin *= 2) {
         // just arrays
@@ -8684,6 +8706,7 @@ int main() {
         cmocka_unit_test(test_flip_sparse_array_container),
         cmocka_unit_test(test_word_range_to_bitset),
         cmocka_unit_test(select_test),
+        cmocka_unit_test(select_full_bitmap_test),
         cmocka_unit_test(test_subset),
         cmocka_unit_test(test_or_many_memory_leak),
         cmocka_unit_test(test_full_bitset_union_becomes_run),
