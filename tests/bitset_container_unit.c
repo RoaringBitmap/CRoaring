@@ -375,9 +375,9 @@ DEFINE_TEST(min_max_test) {
     bitset_container_free(B);
 }
 
-static uint64_t runs_test_rng(uint64_t* state) {
+static uint64_t runs_test_rng(uint64_t* rng_state) {
     // splitmix64
-    uint64_t z = (*state += UINT64_C(0x9E3779B97F4A7C15));
+    uint64_t z = (*rng_state += UINT64_C(0x9E3779B97F4A7C15));
     z = (z ^ (z >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
     z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
     return z ^ (z >> 31);
@@ -396,19 +396,20 @@ static int32_t brute_force_number_of_runs(const bitset_container_t* B) {
 
 // Random ranges, optionally sprinkled with random words, so that runs cross
 // word and 8-word block boundaries and some blocks are empty.
-static void fill_random_runs(bitset_container_t* B, uint64_t* state, int iter) {
+static void fill_random_runs(bitset_container_t* B, uint64_t* rng_state,
+                             int iter) {
     bitset_container_clear(B);
-    int nranges = (int)(runs_test_rng(state) % 200);
+    int nranges = (int)(runs_test_rng(rng_state) % 200);
     for (int k = 0; k < nranges; k++) {
-        uint32_t s = (uint32_t)(runs_test_rng(state) % 65536);
-        uint32_t e = s + 1 + (uint32_t)(runs_test_rng(state) % 700);
+        uint32_t s = (uint32_t)(runs_test_rng(rng_state) % 65536);
+        uint32_t e = s + 1 + (uint32_t)(runs_test_rng(rng_state) % 700);
         if (e > 65536) e = 65536;
         bitset_container_set_range(B, s, e);
     }
     if (iter % 3 == 0) {
-        for (uint32_t i = (uint32_t)(runs_test_rng(state) % 1024); i < 1024;
-             i += 1 + (uint32_t)(runs_test_rng(state) % 40)) {
-            B->words[i] = runs_test_rng(state);
+        for (uint32_t i = (uint32_t)(runs_test_rng(rng_state) % 1024); i < 1024;
+             i += 1 + (uint32_t)(runs_test_rng(rng_state) % 40)) {
+            B->words[i] = runs_test_rng(rng_state);
         }
     }
     if (iter % 7 == 0) B->words[1023] |= UINT64_C(1) << 63;
@@ -424,10 +425,10 @@ DEFINE_TEST(number_of_runs_test) {
     B->cardinality = bitset_container_compute_cardinality(B);
     assert_int_equal(bitset_container_number_of_runs(B), 1);
 
-    uint64_t state = 1;
+    uint64_t rng_state = 1;
     const int32_t limits[] = {0, 1, 100, 2048, 40000};
     for (int iter = 0; iter < 2000; iter++) {
-        fill_random_runs(B, &state, iter);
+        fill_random_runs(B, &rng_state, iter);
         int32_t expected = brute_force_number_of_runs(B);
         assert_int_equal(bitset_container_number_of_runs(B), expected);
         for (size_t l = 0; l < sizeof(limits) / sizeof(limits[0]); l++) {
@@ -446,19 +447,19 @@ DEFINE_TEST(number_of_runs_test) {
 // convert_run_optimize must pick a run container exactly when it is smaller
 // than the bitset, around the threshold of ~2048 runs.
 DEFINE_TEST(run_optimize_bitset_choice_test) {
-    uint64_t state = 2;
+    uint64_t rng_state = 2;
     for (int iter = 0; iter < 3000; iter++) {
         bitset_container_t* B = bitset_container_create();
         assert_non_null(B);
-        int nruns = 1 + (int)(runs_test_rng(&state) % 5000);
+        int nruns = 1 + (int)(runs_test_rng(&rng_state) % 5000);
         int step = 65536 / nruns;
-        int max_len = 1 + (int)(runs_test_rng(&state) % (uint64_t)step);
+        int max_len = 1 + (int)(runs_test_rng(&rng_state) % (uint64_t)step);
         for (int k = 0; k < nruns; k++) {
-            int l = 1 + (int)(runs_test_rng(&state) % (uint64_t)max_len);
+            int l = 1 + (int)(runs_test_rng(&rng_state) % (uint64_t)max_len);
             if (l > step - 1) l = step - 1;
             if (l < 1) l = 1;
             int s = k * step +
-                    (int)(runs_test_rng(&state) % (uint64_t)(step - l + 1));
+                    (int)(runs_test_rng(&rng_state) % (uint64_t)(step - l + 1));
             bitset_container_set_range(B, (uint32_t)s, (uint32_t)(s + l));
         }
         B->cardinality = bitset_container_compute_cardinality(B);
