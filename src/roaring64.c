@@ -460,11 +460,10 @@ void roaring64_bitmap_free(roaring64_bitmap_t *r) {
         roaring_free(r);
         return;
     }
-    art_iterator_t it = art_init_iterator(&r->art, /*first=*/true);
-    while (it.value != NULL) {
-        leaf_t leaf = (leaf_t)*it.value;
-        container_free(get_container(r, leaf), get_typecode(leaf));
-        art_iterator_next(&it);
+    for (uint64_t i = 0; i < r->capacity; ++i) {  // faster than walking ART
+        if (r->containers[i] != NULL) {  // free slots are null
+            container_free(r->containers[i], r->typecodes[i]);
+        }
     }
     art_free(&r->art);
     roaring_free(r->containers);
