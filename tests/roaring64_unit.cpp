@@ -4284,8 +4284,9 @@ DEFINE_TEST(test_iteration_order_unsigned) {
     roaring64_bitmap_free(r);
 }
 
-// run_optimize on a run container fragmented into length-1 runs must convert
-// it back to a compact container, return false, and preserve equality.
+// Adding isolated values to a run container must not fragment it into more
+// runs than a bitset is worth: it converts on its own, so the bitmap stays
+// compact. run_optimize then returns false and preserves equality.
 DEFINE_TEST(test_run_optimize_recovers_space) {
     roaring64_bitmap_t* r = roaring64_bitmap_create();
     roaring64_bitmap_add_range(r, 0, 100);
@@ -4298,7 +4299,8 @@ DEFINE_TEST(test_run_optimize_recovers_space) {
     assert_false(roaring64_bitmap_run_optimize(r));
     assert_r64_valid(r);
     const size_t size_after = roaring64_bitmap_portable_size_in_bytes(r);
-    assert_true(size_after < size_before / 10);
+    assert_true(size_before < 9000);  // a bitset container, not 32K+ runs
+    assert_true(size_after <= size_before);
     assert_true(roaring64_bitmap_equals(r, expected));
     assert_true(roaring64_bitmap_equals(expected, r));
     roaring64_bitmap_free(expected);

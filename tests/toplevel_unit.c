@@ -8571,6 +8571,90 @@ DEFINE_TEST(test_stats_per_container_type) {
     roaring_bitmap_free(r);
 }
 
+// Returns a bitmap made of a single run container holding
+// RUN_CONTAINER_MAX_EFFICIENT_RUNS (2047) runs of three values each: [4k, 4k+2]
+static roaring_bitmap_t *make_max_efficient_run_container(void) {
+    roaring_bitmap_t *r = roaring_bitmap_create();
+    for (uint32_t k = 0; k < 2047; k++) {
+        roaring_bitmap_add_range(r, 4 * k, 4 * k + 3);
+    }
+    roaring_statistics_t stats;
+    roaring_bitmap_statistics(r, &stats);
+    assert_true(stats.n_containers == 1);
+    assert_true(stats.n_run_containers == 1);
+    assert_true(stats.n_bytes_run_containers == 2 + 4 * 2047);
+    assert_true(stats.cardinality == 3 * 2047);
+    return r;
+}
+
+static void assert_single_container_not_run(const roaring_bitmap_t *r,
+                                            uint64_t expected_cardinality,
+                                            bool expect_bitset) {
+    roaring_statistics_t stats;
+    roaring_bitmap_statistics(r, &stats);
+    assert_true(stats.n_containers == 1);
+    assert_true(stats.n_run_containers == 0);
+    if (expect_bitset) {
+        assert_true(stats.n_bitset_containers == 1);
+    } else {
+        assert_true(stats.n_array_containers == 1);
+    }
+    assert_true(stats.cardinality == expected_cardinality);
+    const char *reason = NULL;
+    assert_true(roaring_bitmap_internal_validate(r, &reason));
+}
+
+// A run container that grows past 2047 runs is no longer smaller than a
+// bitset container: it must be converted.
+DEFINE_TEST(test_run_container_too_many_runs_add) {
+    roaring_bitmap_t *r = make_max_efficient_run_container();
+    roaring_bitmap_add(r, 4 * 2047);  // a new, isolated value: 2048 runs
+    assert_single_container_not_run(r, 3 * 2047 + 1, true);
+    assert_true(roaring_bitmap_contains(r, 4 * 2047));
+    assert_true(roaring_bitmap_contains(r, 4 * 2046 + 2));
+    assert_false(roaring_bitmap_contains(r, 4 * 2046 + 3));
+    roaring_bitmap_free(r);
+}
+
+DEFINE_TEST(test_run_container_too_many_runs_remove) {
+    roaring_bitmap_t *r = make_max_efficient_run_container();
+    roaring_bitmap_remove(r, 1);  // splits [0,2] in two: 2048 runs
+    assert_single_container_not_run(r, 3 * 2047 - 1, true);
+    assert_true(roaring_bitmap_contains(r, 0));
+    assert_false(roaring_bitmap_contains(r, 1));
+    assert_true(roaring_bitmap_contains(r, 2));
+    roaring_bitmap_free(r);
+}
+
+DEFINE_TEST(test_run_container_too_many_runs_add_range) {
+    roaring_bitmap_t *r = make_max_efficient_run_container();
+    roaring_bitmap_add_range(r, 4 * 2047, 4 * 2047 + 2);  // 2048 runs
+    assert_single_container_not_run(r, 3 * 2047 + 2, true);
+    assert_true(roaring_bitmap_contains(r, 4 * 2047 + 1));
+    assert_false(roaring_bitmap_contains(r, 4 * 2047 + 2));
+    roaring_bitmap_free(r);
+}
+
+// With short runs, the container becomes an array rather than a bitset.
+DEFINE_TEST(test_run_container_too_many_runs_to_array) {
+    roaring_bitmap_t *r = roaring_bitmap_create();
+    roaring_bitmap_add_range(r, 0, 3);  // a run container
+    roaring_statistics_t stats;
+    for (uint32_t k = 1; k < 2047; k++) {
+        roaring_bitmap_add(r, 2 + 2 * k);  // isolated values
+    }
+    roaring_bitmap_statistics(r, &stats);
+    assert_true(stats.n_run_containers == 1);
+    assert_true(stats.n_bytes_run_containers == 2 + 4 * 2047);
+    roaring_bitmap_add(r, 2 + 2 * 2047);  // 2048 runs
+    assert_single_container_not_run(r, 3 + 2047, false);
+    for (uint32_t k = 1; k <= 2047; k++) {
+        assert_true(roaring_bitmap_contains(r, 2 + 2 * k));
+        assert_false(roaring_bitmap_contains(r, 3 + 2 * k));
+    }
+    roaring_bitmap_free(r);
+}
+
 int main() {
     tellmeall();
 
@@ -8814,6 +8898,10 @@ int main() {
         cmocka_unit_test(test_copy_on_write_writes_after_index_shift),
         cmocka_unit_test(test_copy_on_write_clear_and_overwrite),
         cmocka_unit_test(test_stats_per_container_type),
+        cmocka_unit_test(test_run_container_too_many_runs_add),
+        cmocka_unit_test(test_run_container_too_many_runs_remove),
+        cmocka_unit_test(test_run_container_too_many_runs_add_range),
+        cmocka_unit_test(test_run_container_too_many_runs_to_array),
     };
 
     return cmocka_run_group_tests(tests, NULL, NULL);

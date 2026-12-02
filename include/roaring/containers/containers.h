@@ -514,11 +514,16 @@ static inline container_t *container_add(
                 return bitset;
             }
         } break;
-        case RUN_CONTAINER_TYPE:
-            // per Java, no container type adjustments are done (revisit?)
-            run_container_add(CAST_run(c), val);
+        case RUN_CONTAINER_TYPE: {
+            run_container_t *rc = CAST_run(c);
+            run_container_add(rc, val);
+            if (rc->n_runs > RUN_CONTAINER_MAX_EFFICIENT_RUNS) {
+                // too many runs: an array or a bitset is smaller
+                return convert_run_to_efficient_container(rc, new_typecode);
+            }
             *new_typecode = RUN_CONTAINER_TYPE;
             return c;
+        }
         default:
             assert(false);
             roaring_unreachable;
@@ -553,11 +558,17 @@ static inline container_t *container_remove(
             *new_typecode = typecode;
             array_container_remove(CAST_array(c), val);
             return c;
-        case RUN_CONTAINER_TYPE:
-            // per Java, no container type adjustments are done (revisit?)
-            run_container_remove(CAST_run(c), val);
+        case RUN_CONTAINER_TYPE: {
+            run_container_t *rc = CAST_run(c);
+            // removing a value from the middle of a run splits it in two
+            run_container_remove(rc, val);
+            if (rc->n_runs > RUN_CONTAINER_MAX_EFFICIENT_RUNS) {
+                // too many runs: an array or a bitset is smaller
+                return convert_run_to_efficient_container(rc, new_typecode);
+            }
             *new_typecode = RUN_CONTAINER_TYPE;
             return c;
+        }
         default:
             assert(false);
             roaring_unreachable;
@@ -2388,12 +2399,9 @@ static inline container_t *container_add_range(container_t *c, uint8_t type,
             int32_t nruns_less = rle16_count_less(
                 run->runs, run->n_runs - nruns_greater, (uint16_t)min);
 
-            int32_t run_size_bytes =
-                (nruns_less + 1 + nruns_greater) * sizeof(rle16_t);
-            int32_t bitset_size_bytes =
-                BITSET_CONTAINER_SIZE_IN_WORDS * sizeof(uint64_t);
+            int32_t nruns_after = nruns_less + 1 + nruns_greater;
 
-            if (run_size_bytes <= bitset_size_bytes) {
+            if (nruns_after <= RUN_CONTAINER_MAX_EFFICIENT_RUNS) {
                 run_container_add_range_nruns(run, min, max, nruns_less,
                                               nruns_greater);
                 *result_type = RUN_CONTAINER_TYPE;
