@@ -542,8 +542,9 @@ DEFINE_TEST(test_cpp_r64_self_aliasing) {
     assert_true(r.isEmpty());
 }
 
-// runOptimize on a run container fragmented into length-1 runs returns false
-// and shrinks the bitmap, while preserving equality.
+// Adding isolated values to a run container converts it to a bitset before it
+// fragments, so the bitmap stays compact; runOptimize then returns false and
+// preserves equality.
 DEFINE_TEST(test_cpp_r64_run_optimize_recovers_space) {
     Roaring64 r;
     r.addRange(0, 100);
@@ -554,7 +555,8 @@ DEFINE_TEST(test_cpp_r64_run_optimize_recovers_space) {
     const Roaring64 expected = r;
     const size_t before = r.getSizeInBytes();
     assert_false(r.runOptimize());
-    assert_true(r.getSizeInBytes() < before / 10);
+    assert_true(before < 9000);  // a bitset container, not 32K+ runs
+    assert_true(r.getSizeInBytes() <= before);
     assert_true(r == expected);
     assert_int_equal(r.cardinality(), 100 + (65536 - 200) / 2);
 }

@@ -462,6 +462,14 @@ static inline int32_t run_container_serialized_size_in_bytes(int32_t num_runs) {
            sizeof(rle16_t) * num_runs;  // each run requires 2 2-byte entries.
 }
 
+/**
+ * The largest number of runs for which a run container is no larger than a
+ * bitset container once serialized: 2 + 4 * 2047 = 8190 <= 8192 bytes, while
+ * 2048 runs take 8194 bytes. A run container with more runs should become an
+ * array or a bitset container.
+ */
+#define RUN_CONTAINER_MAX_EFFICIENT_RUNS 2047
+
 bool run_container_iterate(const run_container_t *cont, uint32_t base,
                            roaring_iterator iterator, void *ptr);
 bool run_container_iterate64(const run_container_t *cont, uint32_t base,
