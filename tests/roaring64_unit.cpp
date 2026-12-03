@@ -167,6 +167,45 @@ DEFINE_TEST(test_overwrite) {
     roaring64_bitmap_free(r2);
 }
 
+DEFINE_TEST(test_free_slots_with_holes) {
+    // Freeing, overwriting and the cardinality scan the container slots, not
+    // the ART. Leave holes below live containers, and free slots at the top.
+    roaring64_bitmap_t* r1 = roaring64_bitmap_create();
+    for (uint64_t i = 0; i < 100; ++i) {
+        roaring64_bitmap_add_range(r1, i << 20, (i << 20) + 5000);
+    }
+    roaring64_bitmap_run_optimize(r1);  // some run containers
+    roaring64_bitmap_add_range(r1, 1ULL << 40, (1ULL << 40) + 65536);
+    for (uint64_t i = 0; i < 100; i += 2) {
+        roaring64_bitmap_remove_range(r1, i << 20, (i << 20) + 5000);
+    }
+    roaring64_bitmap_remove_range(r1, 1ULL << 40, (1ULL << 40) + 65536);
+    assert_r64_valid(r1);
+    assert_int_equal(roaring64_bitmap_get_cardinality(r1), 50 * 5000);
+
+    roaring64_bitmap_t* r2 = roaring64_bitmap_copy(r1);
+    roaring64_bitmap_remove_range(r2, 1ULL << 20, 3ULL << 20);
+    roaring64_bitmap_overwrite(r2, r1);
+    assert_r64_valid(r2);
+    assert_true(roaring64_bitmap_equals(r2, r1));
+
+    roaring64_bitmap_t* empty = roaring64_bitmap_create();
+    roaring64_bitmap_overwrite(r1, empty);
+    assert_r64_valid(r1);
+    assert_int_equal(roaring64_bitmap_get_cardinality(r1), 0);
+    roaring64_bitmap_add(r1, 7);
+    assert_int_equal(roaring64_bitmap_get_cardinality(r1), 1);
+
+    // Every container removed; the slots stay allocated.
+    roaring64_bitmap_remove_range_closed(r2, 0, UINT64_MAX);
+    assert_r64_valid(r2);
+    assert_int_equal(roaring64_bitmap_get_cardinality(r2), 0);
+
+    roaring64_bitmap_free(empty);
+    roaring64_bitmap_free(r1);
+    roaring64_bitmap_free(r2);
+}
+
 DEFINE_TEST(test_copy_after_removals) {
     // Removals leave free container slots and free ART nodes behind. The
     // earliest go last, so the free lists start below nodes still in use.
@@ -4324,6 +4363,7 @@ int main() {
         cmocka_unit_test(fuzz_deserializer),
         cmocka_unit_test(test_copy),
         cmocka_unit_test(test_overwrite),
+        cmocka_unit_test(test_free_slots_with_holes),
         cmocka_unit_test(test_copy_after_removals),
         cmocka_unit_test(test_copy_fragmented),
         cmocka_unit_test(test_validate_frozen_shared_slot),

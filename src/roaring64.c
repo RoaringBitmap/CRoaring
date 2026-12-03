@@ -447,6 +447,17 @@ roaring64_bitmap_t *roaring64_bitmap_create(void) {
     return r;
 }
 
+// Frees every container of `r`, leaving the slots and the ART as they are.
+// Scans the slots rather than walking the ART: the arrays are sequential and
+// the ART is not. Every slot at or above end is free, and free slots are NULL.
+static void free_containers(roaring64_bitmap_t *r) {
+    for (uint64_t i = 0; i < r->end; ++i) {
+        if (r->containers[i] != NULL) {
+            container_free(r->containers[i], r->typecodes[i]);
+        }
+    }
+}
+
 void roaring64_bitmap_free(roaring64_bitmap_t *r) {
     if (!r) {
         return;
@@ -460,12 +471,7 @@ void roaring64_bitmap_free(roaring64_bitmap_t *r) {
         roaring_free(r);
         return;
     }
-    art_iterator_t it = art_init_iterator(&r->art, /*first=*/true);
-    while (it.value != NULL) {
-        leaf_t leaf = (leaf_t)*it.value;
-        container_free(get_container(r, leaf), get_typecode(leaf));
-        art_iterator_next(&it);
-    }
+    free_containers(r);
     art_free(&r->art);
     roaring_free(r->containers);
     roaring_free(r->typecodes);
@@ -551,19 +557,13 @@ void roaring64_bitmap_overwrite(roaring64_bitmap_t *dest,
         return;
     }
 
-    // Free dest's containers.
-    art_iterator_t it = art_init_iterator(&dest->art, /*first=*/true);
-    while (it.value != NULL) {
-        leaf_t leaf = (leaf_t)*it.value;
-        container_free(get_container(dest, leaf), get_typecode(leaf));
-        art_iterator_next(&it);
-    }
+    free_containers(dest);
     art_free(&dest->art);
 
     dest->flags = 0;
-    if (dest->capacity > 0) {
-        memset(dest->containers, 0,
-               sizeof(dest->containers[0]) * dest->capacity);
+    // Slots at or above end are already NULL.
+    if (dest->end > 0) {
+        memset(dest->containers, 0, sizeof(dest->containers[0]) * dest->end);
     }
     copy_into_empty(dest, src);
 }
@@ -1162,9 +1162,10 @@ void roaring64_bitmap_clear(roaring64_bitmap_t *r) {
 uint64_t roaring64_bitmap_get_cardinality(const roaring64_bitmap_t *r) {
     // Scan the pointer array rather than the ART: the arrays are sequential
     // and the ART is not. first_free is a free-list head, not a size, so
-    // after deletes live containers can sit above it; skip NULL slots.
+    // after deletes live containers can sit above it; skip NULL slots. Every
+    // slot at or above end is free.
     uint64_t cardinality = 0;
-    for (uint64_t i = 0; i < r->capacity; ++i) {
+    for (uint64_t i = 0; i < r->end; ++i) {
         if (r->containers[i] != NULL) {
             cardinality +=
                 container_get_cardinality(r->containers[i], r->typecodes[i]);
@@ -1495,8 +1496,9 @@ bool roaring64_bitmap_internal_validate(const roaring64_bitmap_t *r,
     if (!roaring64_slots_internal_validate(r, reason)) {
         return false;
     }
-    // Every container must belong to exactly one leaf: copies keep the slot
-    // indices, and freeing goes through the leaves.
+    // Every container must belong to exactly one leaf, and every leaf to its
+    // own slot: copies keep the slot indices, and freeing and the cardinality
+    // scan the slots, so a slot outside the ART would be freed or counted.
     roaring64_validate_context_t ctx;
     ctx.r = r;
     ctx.num_leaves = 0;
