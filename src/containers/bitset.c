@@ -1055,22 +1055,34 @@ bool bitset_container_validate(const bitset_container_t *v, const char **reason)
 }
 
 
-// TODO: use the fast lower bound, also
-int bitset_container_number_of_runs(bitset_container_t *bc) {
-  int num_runs = 0;
-  uint64_t next_word = bc->words[0];
+int bitset_container_number_of_runs(const bitset_container_t *bc) {
+    return bitset_container_number_of_runs_up_to(bc, INT32_MAX);
+}
 
-  for (int i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS-1; ++i) {
-    uint64_t word = next_word;
-    next_word = bc->words[i+1];
-    num_runs += roaring_hamming((~word) & (word << 1)) + ( (word >> 63) & ~next_word);
-  }
-
-  uint64_t word = next_word;
-  num_runs += roaring_hamming((~word) & (word << 1));
-  if((word & 0x8000000000000000ULL) != 0)
-    num_runs++;
-  return num_runs;
+// Counts run starts: set bits whose preceding bit (possibly the top bit of
+// the previous word) is clear. Blocks of 8 empty words are skipped: OR-ing 8
+// words is cheaper than counting them and, unlike a per-word check, adds no
+// unpredictable branch. The limit is checked once per block, so the exact
+// count does not get slower.
+int32_t bitset_container_number_of_runs_up_to(const bitset_container_t *bc,
+                                              int32_t limit) {
+    const uint64_t *words = bc->words;
+    int32_t num_runs = 0;
+    uint64_t carry = 0;  // top bit of the previous word
+    for (int i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; i += 8) {
+        const uint64_t *b = words + i;
+        if ((b[0] | b[1] | b[2] | b[3] | b[4] | b[5] | b[6] | b[7]) == 0) {
+            carry = 0;
+            continue;
+        }
+        for (int j = 0; j < 8; j++) {
+            uint64_t word = b[j];
+            num_runs += roaring_hamming(word & ~((word << 1) | carry));
+            carry = word >> 63;
+        }
+        if (num_runs > limit) return num_runs;
+    }
+    return num_runs;
 }
 
 

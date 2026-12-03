@@ -438,7 +438,15 @@ static inline int32_t bitset_container_serialized_size_in_bytes(void) {
 /**
  * Return the the number of runs.
  */
-int bitset_container_number_of_runs(bitset_container_t *bc);
+int bitset_container_number_of_runs(const bitset_container_t *bc);
+
+/**
+ * Return the number of runs, but may stop counting and return a partial
+ * count once it exceeds limit. Any returned value greater than limit is a
+ * lower bound on the number of runs; otherwise it is exact.
+ */
+int32_t bitset_container_number_of_runs_up_to(const bitset_container_t *bc,
+                                              int32_t limit);
 
 bool bitset_container_iterate(const bitset_container_t *cont, uint32_t base,
                               roaring_iterator iterator, void *ptr);

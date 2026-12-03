@@ -271,11 +271,15 @@ container_t *convert_run_optimize(container_t *c, uint8_t typecode_original,
                BITSET_CONTAINER_TYPE) {  // run conversions on bitset
         // does bitset need conversion to run?
         bitset_container_t *c_qua_bitset = CAST_bitset(c);
-        int32_t n_runs = bitset_container_number_of_runs(c_qua_bitset);
-        int32_t size_as_run_container =
-            run_container_serialized_size_in_bytes(n_runs);
         int32_t size_as_bitset_container =
             bitset_container_serialized_size_in_bytes();
+        // With more than size_as_bitset_container / sizeof(rle16_t) runs, a
+        // run container cannot be smaller, so the exact count is not needed
+        // (dense bitsets that stay bitsets have many runs).
+        int32_t n_runs = bitset_container_number_of_runs_up_to(
+            c_qua_bitset, size_as_bitset_container / (int32_t)sizeof(rle16_t));
+        int32_t size_as_run_container =
+            run_container_serialized_size_in_bytes(n_runs);
 
         if (size_as_bitset_container <= size_as_run_container) {
             // no conversion needed.

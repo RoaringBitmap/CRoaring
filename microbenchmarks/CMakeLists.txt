@@ -41,3 +41,8 @@ target_link_libraries(bitset_to_array_bench PRIVATE benchmark::benchmark)
 add_executable(roaring64_slots_bench roaring64_slots_bench.cpp)
 target_link_libraries(roaring64_slots_bench PRIVATE roaring)
 target_link_libraries(roaring64_slots_bench PRIVATE benchmark::benchmark)
+
+add_executable(run_optimize_bench run_optimize_bench.cpp)
+target_link_libraries(run_optimize_bench PRIVATE roaring)
+target_link_libraries(run_optimize_bench PRIVATE benchmark::benchmark)
+target_compile_definitions(run_optimize_bench PRIVATE BENCHMARK_DATA_DIR="${BENCHMARK_DATA_DIR}")

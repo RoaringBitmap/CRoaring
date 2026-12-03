@@ -9,6 +9,8 @@
 
 #include <roaring/bitset_util.h>
 #include <roaring/containers/bitset.h>
+#include <roaring/containers/containers.h>
+#include <roaring/containers/convert.h>
 #include <roaring/misc/configreport.h>
 
 #ifdef __cplusplus  // stronger type checking errors if C built in C++ mode
@@ -373,6 +375,113 @@ DEFINE_TEST(min_max_test) {
     bitset_container_free(B);
 }
 
+static uint64_t runs_test_rng(uint64_t* rng_state) {
+    // splitmix64
+    uint64_t z = (*rng_state += UINT64_C(0x9E3779B97F4A7C15));
+    z = (z ^ (z >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
+    return z ^ (z >> 31);
+}
+
+static int32_t brute_force_number_of_runs(const bitset_container_t* B) {
+    int32_t runs = 0;
+    bool prev = false;
+    for (uint32_t i = 0; i < 65536; i++) {
+        bool cur = bitset_container_get(B, (uint16_t)i);
+        if (cur && !prev) runs++;
+        prev = cur;
+    }
+    return runs;
+}
+
+// Random ranges, optionally sprinkled with random words, so that runs cross
+// word and 8-word block boundaries and some blocks are empty.
+static void fill_random_runs(bitset_container_t* B, uint64_t* rng_state,
+                             int iter) {
+    bitset_container_clear(B);
+    int nranges = (int)(runs_test_rng(rng_state) % 200);
+    for (int k = 0; k < nranges; k++) {
+        uint32_t s = (uint32_t)(runs_test_rng(rng_state) % 65536);
+        uint32_t e = s + 1 + (uint32_t)(runs_test_rng(rng_state) % 700);
+        if (e > 65536) e = 65536;
+        bitset_container_set_range(B, s, e);
+    }
+    if (iter % 3 == 0) {
+        for (uint32_t i = (uint32_t)(runs_test_rng(rng_state) % 1024); i < 1024;
+             i += 1 + (uint32_t)(runs_test_rng(rng_state) % 40)) {
+            B->words[i] = runs_test_rng(rng_state);
+        }
+    }
+    if (iter % 7 == 0) B->words[1023] |= UINT64_C(1) << 63;
+    if (iter % 11 == 0) B->words[0] |= 1;
+    B->cardinality = bitset_container_compute_cardinality(B);
+}
+
+DEFINE_TEST(number_of_runs_test) {
+    bitset_container_t* B = bitset_container_create();
+    assert_non_null(B);
+    assert_int_equal(bitset_container_number_of_runs(B), 0);
+    bitset_container_set_range(B, 0, 65536);
+    B->cardinality = bitset_container_compute_cardinality(B);
+    assert_int_equal(bitset_container_number_of_runs(B), 1);
+
+    uint64_t rng_state = 1;
+    const int32_t limits[] = {0, 1, 100, 2048, 40000};
+    for (int iter = 0; iter < 2000; iter++) {
+        fill_random_runs(B, &rng_state, iter);
+        int32_t expected = brute_force_number_of_runs(B);
+        assert_int_equal(bitset_container_number_of_runs(B), expected);
+        for (size_t l = 0; l < sizeof(limits) / sizeof(limits[0]); l++) {
+            int32_t got = bitset_container_number_of_runs_up_to(B, limits[l]);
+            if (expected <= limits[l]) {
+                assert_int_equal(got, expected);
+            } else {
+                assert_true(got > limits[l]);
+                assert_true(got <= expected);
+            }
+        }
+    }
+    bitset_container_free(B);
+}
+
+// convert_run_optimize must pick a run container exactly when it is smaller
+// than the bitset, around the threshold of ~2048 runs.
+DEFINE_TEST(run_optimize_bitset_choice_test) {
+    uint64_t rng_state = 2;
+    for (int iter = 0; iter < 3000; iter++) {
+        bitset_container_t* B = bitset_container_create();
+        assert_non_null(B);
+        int nruns = 1 + (int)(runs_test_rng(&rng_state) % 5000);
+        int step = 65536 / nruns;
+        int max_len = 1 + (int)(runs_test_rng(&rng_state) % (uint64_t)step);
+        for (int k = 0; k < nruns; k++) {
+            int l = 1 + (int)(runs_test_rng(&rng_state) % (uint64_t)max_len);
+            if (l > step - 1) l = step - 1;
+            if (l < 1) l = 1;
+            int s = k * step +
+                    (int)(runs_test_rng(&rng_state) % (uint64_t)(step - l + 1));
+            bitset_container_set_range(B, (uint32_t)s, (uint32_t)(s + l));
+        }
+        B->cardinality = bitset_container_compute_cardinality(B);
+        int32_t card = B->cardinality;
+        int32_t runs = brute_force_number_of_runs(B);
+        uint8_t expected_type =
+            run_container_serialized_size_in_bytes(runs) <
+                    bitset_container_serialized_size_in_bytes()
+                ? RUN_CONTAINER_TYPE
+                : BITSET_CONTAINER_TYPE;
+        uint8_t type_after;
+        container_t* c =
+            convert_run_optimize(B, BITSET_CONTAINER_TYPE, &type_after);
+        assert_int_equal(type_after, expected_type);
+        assert_int_equal(container_get_cardinality(c, type_after), card);
+        if (type_after == RUN_CONTAINER_TYPE) {
+            assert_int_equal(CAST_run(c)->n_runs, runs);
+        }
+        container_free(c, type_after);
+    }
+}
+
 int main() {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(hamming_test),
@@ -387,6 +496,8 @@ int main() {
         cmocka_unit_test(select_overflow_test),
         cmocka_unit_test(min_max_test),
         cmocka_unit_test(test_bitset_compute_cardinality),
+        cmocka_unit_test(number_of_runs_test),
+        cmocka_unit_test(run_optimize_bitset_choice_test),
     };
 
     return cmocka_run_group_tests(tests, NULL, NULL);
