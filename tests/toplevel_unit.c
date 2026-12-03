@@ -7567,6 +7567,151 @@ DEFINE_TEST(test_lazy_or_inplace_then_repair) {
     }
 }
 
+// Builds part i of 'parts' bitmaps whose keys interleave: part i holds the
+// keys congruent to i modulo 'parts', plus every 8th key shared by all parts,
+// so that in-place unions and xors must insert keys of the source between
+// keys of the receiver, and xors cancel some shared containers. Containers
+// are array, bitset or run containers.
+static roaring_bitmap_t *interleaved_part(int i, int parts, int keys,
+                                          bool cow) {
+    roaring_bitmap_t *r = roaring_bitmap_create();
+    roaring_bitmap_set_copy_on_write(r, cow);
+    for (int k = 0; k < keys; k++) {
+        uint32_t base = (uint32_t)k << 16;
+        if (k % 8 == 0) {
+            // shared key: identical in all parts unless i is odd
+            roaring_bitmap_add(r, base + 1);
+            if (i % 2 == 1) roaring_bitmap_add(r, base + 2 + (uint32_t)i);
+        } else if (k % parts == i) {
+            switch (k % 3) {
+                case 0:
+                    roaring_bitmap_add(r, base + (uint32_t)i);
+                    break;
+                case 1:
+                    roaring_bitmap_add_range(r, base, base + 5000);
+                    break;
+                default:
+                    for (uint32_t v = 0; v < 65536; v += 3) {
+                        roaring_bitmap_add(r, base + v);
+                    }
+            }
+        }
+    }
+    if (i % 2 == 0) roaring_bitmap_run_optimize(r);
+    return r;
+}
+
+// In-place unions and xors, eager and lazy, with interleaved keys, compared
+// with the out-of-place operations. The inputs must be left unchanged, also
+// after the result is modified.
+DEFINE_TEST(test_inplace_ops_interleaved_keys) {
+    enum { PARTS = 12, KEYS = 400 };
+    for (int cow = 0; cow < 2; cow++) {
+        roaring_bitmap_t *parts[PARTS];
+        roaring_bitmap_t *copies[PARTS];
+        for (int i = 0; i < PARTS; i++) {
+            parts[i] = interleaved_part(i, PARTS, KEYS, cow);
+            copies[i] = roaring_bitmap_copy(parts[i]);
+        }
+        roaring_bitmap_t *want_or = roaring_bitmap_copy(parts[0]);
+        roaring_bitmap_t *want_xor = roaring_bitmap_copy(parts[0]);
+        for (int i = 1; i < PARTS; i++) {
+            roaring_bitmap_t *t = roaring_bitmap_or(want_or, parts[i]);
+            roaring_bitmap_free(want_or);
+            want_or = t;
+            t = roaring_bitmap_xor(want_xor, parts[i]);
+            roaring_bitmap_free(want_xor);
+            want_xor = t;
+        }
+
+        enum { RESULTS = 7 };
+        roaring_bitmap_t *got[RESULTS];
+        bool is_xor[RESULTS] = {false, false, false, false, true, true, true};
+        got[0] =
+            roaring_bitmap_or_many(PARTS, (const roaring_bitmap_t **)parts);
+        got[4] =
+            roaring_bitmap_xor_many(PARTS, (const roaring_bitmap_t **)parts);
+        for (int r = 1; r < RESULTS; r++) {
+            if (r == 4) continue;
+            got[r] = roaring_bitmap_copy(parts[0]);
+            roaring_bitmap_set_copy_on_write(got[r], cow);
+        }
+        for (int i = 1; i < PARTS; i++) {
+            roaring_bitmap_or_inplace(got[1], parts[i]);
+            roaring_bitmap_lazy_or_inplace(got[2], parts[i], false);
+            roaring_bitmap_lazy_or_inplace(got[3], parts[i], true);
+            roaring_bitmap_xor_inplace(got[5], parts[i]);
+            roaring_bitmap_lazy_xor_inplace(got[6], parts[i]);
+        }
+        roaring_bitmap_repair_after_lazy(got[2]);
+        roaring_bitmap_repair_after_lazy(got[3]);
+        roaring_bitmap_repair_after_lazy(got[6]);
+
+        for (int r = 0; r < RESULTS; r++) {
+            assert_true(
+                roaring_bitmap_equals(got[r], is_xor[r] ? want_xor : want_or));
+            assert_bitmap_validate(got[r]);
+            // modifying the result must not modify the inputs
+            for (int k = 0; k < KEYS; k++) {
+                roaring_bitmap_add(got[r], ((uint32_t)k << 16) + 65535);
+            }
+        }
+        for (int i = 0; i < PARTS; i++) {
+            assert_true(roaring_bitmap_equals(parts[i], copies[i]));
+            roaring_bitmap_free(parts[i]);
+            roaring_bitmap_free(copies[i]);
+        }
+        for (int r = 0; r < RESULTS; r++) roaring_bitmap_free(got[r]);
+        roaring_bitmap_free(want_or);
+        roaring_bitmap_free(want_xor);
+    }
+}
+
+// Unions and xors of parts in ascending key order, one in-place call per
+// part, as when a bitmap is assembled piece by piece.
+DEFINE_TEST(test_inplace_ops_ascending_parts) {
+    enum { PARTS = 3000 };
+    roaring_bitmap_t *got_or = roaring_bitmap_create();
+    roaring_bitmap_t *got_lazy_or = roaring_bitmap_create();
+    roaring_bitmap_t *got_xor = roaring_bitmap_create();
+    roaring_bitmap_t *got_lazy_xor = roaring_bitmap_create();
+    roaring_bitmap_t *want = roaring_bitmap_create();
+    uint32_t key = 0;
+    for (int i = 0; i < PARTS; i++) {
+        // mostly ascending, sometimes repeating or going back
+        if (i % 10 == 3) {
+            key = key / 2;
+        } else if (i % 10 != 7) {
+            key += 1 + (uint32_t)(i % 13);
+        }
+        uint32_t v = (key << 16) | (uint32_t)(i * 7919 % 65536);
+        roaring_bitmap_t *part = roaring_bitmap_from(v);
+        roaring_bitmap_or_inplace(got_or, part);
+        roaring_bitmap_lazy_or_inplace(got_lazy_or, part, true);
+        roaring_bitmap_xor_inplace(got_xor, part);
+        roaring_bitmap_lazy_xor_inplace(got_lazy_xor, part);
+        roaring_bitmap_flip_inplace(want, v, (uint64_t)v + 1);
+        roaring_bitmap_free(part);
+    }
+    roaring_bitmap_repair_after_lazy(got_lazy_or);
+    roaring_bitmap_repair_after_lazy(got_lazy_xor);
+    assert_true(roaring_bitmap_equals(got_or, got_lazy_or));
+    assert_true(roaring_bitmap_equals(got_xor, want));
+    assert_true(roaring_bitmap_equals(got_lazy_xor, want));
+    roaring_bitmap_t *check = roaring_bitmap_andnot(want, got_or);
+    assert_true(roaring_bitmap_is_empty(check));  // xor is a subset of or
+    roaring_bitmap_free(check);
+    assert_bitmap_validate(got_or);
+    assert_bitmap_validate(got_lazy_or);
+    assert_bitmap_validate(got_xor);
+    assert_bitmap_validate(got_lazy_xor);
+    roaring_bitmap_free(got_or);
+    roaring_bitmap_free(got_lazy_or);
+    roaring_bitmap_free(got_xor);
+    roaring_bitmap_free(got_lazy_xor);
+    roaring_bitmap_free(want);
+}
+
 // Go TestIssue330
 DEFINE_TEST(test_issue330_wide_or_with_runs) {
     const uint32_t *values[3] = {issue330_values0, issue330_values1,
@@ -8875,6 +9020,8 @@ int main() {
         cmocka_unit_test(test_results_do_not_share_containers_with_inputs),
         cmocka_unit_test(test_xor_many_drops_cancelled_containers),
         cmocka_unit_test(test_lazy_or_inplace_then_repair),
+        cmocka_unit_test(test_inplace_ops_interleaved_keys),
+        cmocka_unit_test(test_inplace_ops_ascending_parts),
         cmocka_unit_test(test_issue330_wide_or_with_runs),
         cmocka_unit_test(test_issue178_sparse_or_many),
         cmocka_unit_test(test_subset_run_container_regressions),
