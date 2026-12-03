@@ -977,9 +977,10 @@ typedef enum {
 
 // Lazy in-place union of c2 into c1, which must not be full. Takes ownership
 // of c1 and returns the result, as roaring_bitmap_lazy_or_inplace does.
-static container_t *roaring_lazy_ior_pair(
-    container_t * c1, uint8_t type1, const container_t *c2, uint8_t type2,
-    bool bitsetconversion, uint8_t *result_type) {
+static container_t *roaring_lazy_ior_pair(container_t *c1, uint8_t type1,
+                                          const container_t *c2, uint8_t type2,
+                                          bool bitsetconversion,
+                                          uint8_t *result_type) {
     if ((bitsetconversion == false) ||
         (get_container_type(c1, type1) == BITSET_CONTAINER_TYPE)) {
         c1 = get_writable_copy_if_shared(c1, &type1);
@@ -1002,7 +1003,7 @@ static container_t *roaring_lazy_ior_pair(
 
 // Lazy in-place symmetric difference of c1 and c2. Takes ownership of c1 and
 // returns the result, which may be empty.
-static container_t *roaring_lazy_ixor_pair(container_t * c1, uint8_t type1,
+static container_t *roaring_lazy_ixor_pair(container_t *c1, uint8_t type1,
                                            const container_t *c2, uint8_t type2,
                                            uint8_t *result_type) {
     // We do the computation "in place" only when c1 is not a shared
@@ -1027,9 +1028,10 @@ static container_t *roaring_lazy_ixor_pair(container_t * c1, uint8_t type1,
 // rest is merged into a new array in one pass instead. [0, dst) of x1 is
 // final; left and right are the positions in x1 and x2 where the merge
 // resumes. Xor may pass dst < left to drop the emptied container at dst.
-static void roaring_inplace_merge_bulk(
-    roaring_bitmap_t * x1, const roaring_bitmap_t *x2, int dst, int left,
-    int right, roaring_merge_op_t op) {
+static void roaring_inplace_merge_bulk(roaring_bitmap_t *x1,
+                                       const roaring_bitmap_t *x2, int dst,
+                                       int left, int right,
+                                       roaring_merge_op_t op) {
     roaring_array_t *ra1 = &x1->high_low_container;
     const roaring_array_t *ra2 = &x2->high_low_container;
     const bool cow2 = is_cow(x2);
