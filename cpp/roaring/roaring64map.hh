@@ -2139,6 +2139,8 @@ class Roaring64MapSetBitBiDirectionalIterator {
 
     type_of_iterator &operator--() {  //  --i, must return dec.value
         if (map_iter == p->cend()) {
+            // There is nothing before the end of an empty map.
+            if (map_iter == p->cbegin()) return *this;
             --map_iter;
             roaring_iterator_init_last(&map_iter->second.roaring, &i);
             if (i.has_value) return *this;
@@ -2155,31 +2157,18 @@ class Roaring64MapSetBitBiDirectionalIterator {
 
     type_of_iterator operator--(int) {  // i--, must return orig. value
         Roaring64MapSetBitBiDirectionalIterator orig(*this);
-        if (map_iter == p->cend()) {
-            --map_iter;
-            roaring_iterator_init_last(&map_iter->second.roaring, &i);
-            return orig;
-        }
-
-        roaring_uint32_iterator_previous(&i);
-        while (!i.has_value) {
-            if (map_iter == p->cbegin()) return orig;
-            map_iter--;
-            roaring_iterator_init_last(&map_iter->second.roaring, &i);
-        }
+        --(*this);
         return orig;
     }
 
     bool operator==(const Roaring64MapSetBitBiDirectionalIterator &o) const {
-        if (map_iter == p->cend() && o.map_iter == o.p->cend()) return true;
+        if (map_iter == p->cend()) return o.map_iter == o.p->cend();
         if (o.map_iter == o.p->cend()) return false;
         return **this == *o;
     }
 
     bool operator!=(const Roaring64MapSetBitBiDirectionalIterator &o) const {
-        if (map_iter == p->cend() && o.map_iter == o.p->cend()) return false;
-        if (o.map_iter == o.p->cend()) return true;
-        return **this != *o;
+        return !(*this == o);
     }
 
    private:
