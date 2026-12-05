@@ -2171,13 +2171,13 @@ class Roaring64MapSetBitBiDirectionalIterator {
     }
 
     bool operator==(const Roaring64MapSetBitBiDirectionalIterator &o) const {
-        if (map_iter == p->cend() && o.map_iter == o.p->cend()) return true;
+        if (map_iter == p->cend()) return o.map_iter == o.p->cend();
         if (o.map_iter == o.p->cend()) return false;
         return **this == *o;
     }
 
     bool operator!=(const Roaring64MapSetBitBiDirectionalIterator &o) const {
-        if (map_iter == p->cend() && o.map_iter == o.p->cend()) return false;
+        if (map_iter == p->cend()) return o.map_iter != o.p->cend();
         if (o.map_iter == o.p->cend()) return true;
         return **this != *o;
     }
