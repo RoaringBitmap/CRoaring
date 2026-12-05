@@ -1585,6 +1585,39 @@ DEFINE_TEST(test_cpp_end_iterator_comparison_64) {
     }
 }
 
+// Decrementing the end iterator of an empty Roaring64Map must leave it at the
+// end instead of stepping before the beginning of the underlying std::map.
+// Postfix decrement must walk the same values as prefix decrement.
+DEFINE_TEST(test_cpp_decrement_end_iterator_64) {
+    Roaring64Map empty;
+    Roaring64Map::const_iterator it = empty.end();
+    --it;
+    assert_true(it == empty.end());
+    Roaring64Map::const_iterator old = it--;
+    assert_true(old == empty.end());
+    assert_true(it == empty.end());
+
+    std::vector<uint64_t> values = {1, 2, uint64_t(1) << 32,
+                                    (uint64_t(7) << 32) + 5, uint64_max};
+    Roaring64Map bitmap;
+    for (uint64_t v : values) bitmap.add(v);
+    Roaring64Map::const_iterator prefix = bitmap.end();
+    Roaring64Map::const_iterator postfix = bitmap.end();
+    for (size_t k = values.size(); k > 0; --k) {
+        --prefix;
+        Roaring64Map::const_iterator before = postfix--;
+        if (k == values.size()) {
+            assert_true(before == bitmap.end());
+        } else {
+            assert_true(*before == values[k]);
+        }
+        assert_true(*prefix == values[k - 1]);
+        assert_true(*postfix == values[k - 1]);
+        assert_true(prefix == postfix);
+    }
+    assert_true(prefix == bitmap.begin());
+}
+
 DEFINE_TEST(test_cpp_frozen) {
     const uint64_t s = 65536;
 
@@ -2904,6 +2937,7 @@ int main() {
         cmocka_unit_test(test_roaring64_add_and_remove),
         cmocka_unit_test(test_cpp_bidirectional_iterator_64),
         cmocka_unit_test(test_cpp_end_iterator_comparison_64),
+        cmocka_unit_test(test_cpp_decrement_end_iterator_64),
         cmocka_unit_test(test_cpp_frozen),
         cmocka_unit_test(test_cpp_frozen_64),
 #if ROARING_UNSAFE_FROZEN_TESTS
