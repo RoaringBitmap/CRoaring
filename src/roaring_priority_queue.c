@@ -41,6 +41,15 @@ static void pq_add(roaring_pq_t *pq, roaring_pq_element_t *t) {
     pq->elements[i] = *t;
 }
 
+static void pq_add_bitmap(roaring_pq_t *pq, roaring_bitmap_t *bitmap,
+                          bool is_temporary) {
+    roaring_pq_element_t element;
+    element.size = roaring_bitmap_portable_size_in_bytes(bitmap);
+    element.is_temporary = is_temporary;
+    element.bitmap = bitmap;
+    pq_add(pq, &element);
+}
+
 static void pq_free(roaring_pq_t *pq) { roaring_free(pq); }
 
 static void percolate_down(roaring_pq_t *pq, uint32_t i) {
@@ -216,10 +225,7 @@ roaring_bitmap_t *roaring_bitmap_or_many_heap(uint32_t number,
             // should normally return a fresh new bitmap *except* that
             // it can return x1.bitmap or x2.bitmap in degenerate cases
             bool temporary = !((newb == x1.bitmap) && (newb == x2.bitmap));
-            uint64_t bsize = roaring_bitmap_portable_size_in_bytes(newb);
-            roaring_pq_element_t newelement = {
-                .size = bsize, .is_temporary = temporary, .bitmap = newb};
-            pq_add(pq, &newelement);
+            pq_add_bitmap(pq, newb, temporary);
         } else if (x2.is_temporary) {
             roaring_bitmap_lazy_or_inplace(x2.bitmap, x1.bitmap, false);
             x2.size = roaring_bitmap_portable_size_in_bytes(x2.bitmap);
@@ -232,11 +238,7 @@ roaring_bitmap_t *roaring_bitmap_or_many_heap(uint32_t number,
         } else {
             roaring_bitmap_t *newb =
                 roaring_bitmap_lazy_or(x1.bitmap, x2.bitmap, false);
-            uint64_t bsize = roaring_bitmap_portable_size_in_bytes(newb);
-            roaring_pq_element_t newelement = {
-                .size = bsize, .is_temporary = true, .bitmap = newb};
-
-            pq_add(pq, &newelement);
+            pq_add_bitmap(pq, newb, true);
         }
     }
     roaring_pq_element_t X = pq_poll(pq);
