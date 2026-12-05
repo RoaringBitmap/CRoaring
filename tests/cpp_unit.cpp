@@ -1550,6 +1550,41 @@ DEFINE_TEST(test_cpp_bidirectional_iterator_64) {
     assert_true(i == roaring.begin());
 }
 
+// Roaring64Map iterator equality must also hold when the past-the-end iterator
+// is the left-hand operand, without dereferencing it.  One bitmap holds only
+// (1 << 32), which is what a dereferenced end() yields for a single-bucket map
+// on libstdc++, hiding the bug behind an apparently valid value.
+DEFINE_TEST(test_cpp_end_iterator_comparison_64) {
+    std::vector<Roaring64Map> bitmaps;
+    bitmaps.emplace_back();  // empty
+    bitmaps.push_back(Roaring64Map::bitmapOf(1, uint64_t(1) << 32));
+    bitmaps.push_back(Roaring64Map::bitmapOf(4, 1, uint64_t(1) << 32,
+                                             uint64_t(7) << 32, uint64_max));
+
+    for (const Roaring64Map &bitmap : bitmaps) {
+        // Every value of the bitmap, then the past-the-end iterator.
+        std::vector<Roaring64Map::const_iterator> iters;
+        for (Roaring64Map::const_iterator it = bitmap.begin();
+             it != bitmap.end(); ++it) {
+            iters.push_back(it);
+        }
+        iters.push_back(bitmap.end());
+
+        for (size_t a = 0; a < iters.size(); ++a) {
+            for (size_t b = 0; b < iters.size(); ++b) {
+                // The values are distinct, so only an iterator equals itself.
+                if (a == b) {
+                    assert_true(iters[a] == iters[b]);
+                    assert_false(iters[a] != iters[b]);
+                } else {
+                    assert_false(iters[a] == iters[b]);
+                    assert_true(iters[a] != iters[b]);
+                }
+            }
+        }
+    }
+}
+
 DEFINE_TEST(test_cpp_frozen) {
     const uint64_t s = 65536;
 
@@ -2868,6 +2903,7 @@ int main() {
         cmocka_unit_test(test_roaring64_remove_32),
         cmocka_unit_test(test_roaring64_add_and_remove),
         cmocka_unit_test(test_cpp_bidirectional_iterator_64),
+        cmocka_unit_test(test_cpp_end_iterator_comparison_64),
         cmocka_unit_test(test_cpp_frozen),
         cmocka_unit_test(test_cpp_frozen_64),
 #if ROARING_UNSAFE_FROZEN_TESTS
