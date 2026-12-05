@@ -1558,8 +1558,8 @@ DEFINE_TEST(test_cpp_end_iterator_comparison_64) {
     std::vector<Roaring64Map> bitmaps;
     bitmaps.emplace_back();  // empty
     bitmaps.push_back(Roaring64Map::bitmapOf(1, uint64_t(1) << 32));
-    bitmaps.push_back(Roaring64Map::bitmapOf(4, 1, uint64_t(1) << 32,
-                                             uint64_t(7) << 32, uint64_max));
+    bitmaps.push_back(Roaring64Map::bitmapOfList(
+        {1, uint64_t(1) << 32, uint64_t(7) << 32, uint64_max}));
 
     for (const Roaring64Map &bitmap : bitmaps) {
         // Every value of the bitmap, then the past-the-end iterator.
