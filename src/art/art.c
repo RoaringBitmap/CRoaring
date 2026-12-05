@@ -135,6 +135,14 @@ typedef struct art_indexed_child_s {
     art_key_chunk_t key_chunk;
 } art_indexed_child_t;
 
+static inline art_indexed_child_t art_indexed_child_null(void) {
+    art_indexed_child_t indexed_child;
+    indexed_child.child = CROARING_ART_NULL_REF;
+    indexed_child.index = 0;
+    indexed_child.key_chunk = 0;
+    return indexed_child;
+}
+
 typedef struct art_internal_validate_s {
     const char **reason;
     art_validate_cb_t validate_cb;
@@ -1135,11 +1143,7 @@ static art_indexed_child_t art_node_next_child(const art_node_t *node,
                                                int index) {
     switch (typecode) {
         case CROARING_ART_LEAF_TYPE:
-            return (art_indexed_child_t){
-                .child = CROARING_ART_NULL_REF,
-                .index = 0,
-                .key_chunk = 0,
-            };
+            return art_indexed_child_null();
         case CROARING_ART_NODE4_TYPE:
             return art_node4_next_child((art_node4_t *)node, index);
         case CROARING_ART_NODE16_TYPE:
@@ -1150,7 +1154,7 @@ static art_indexed_child_t art_node_next_child(const art_node_t *node,
             return art_node256_next_child((art_node256_t *)node, index);
         default:
             assert(false);
-            return (art_indexed_child_t){0, 0, 0};
+            return art_indexed_child_null();
     }
 }
 
@@ -1161,11 +1165,7 @@ static art_indexed_child_t art_node_prev_child(const art_node_t *node,
                                                int index) {
     switch (typecode) {
         case CROARING_ART_LEAF_TYPE:
-            return (art_indexed_child_t){
-                .child = CROARING_ART_NULL_REF,
-                .index = 0,
-                .key_chunk = 0,
-            };
+            return art_indexed_child_null();
         case CROARING_ART_NODE4_TYPE:
             return art_node4_prev_child((art_node4_t *)node, index);
         case CROARING_ART_NODE16_TYPE:
@@ -1176,7 +1176,7 @@ static art_indexed_child_t art_node_prev_child(const art_node_t *node,
             return art_node256_prev_child((art_node256_t *)node, index);
         default:
             assert(false);
-            return (art_indexed_child_t){0, 0, 0};
+            return art_indexed_child_null();
     }
 }
 
@@ -1188,11 +1188,7 @@ static art_indexed_child_t art_node_child_at(const art_node_t *node,
                                              int index) {
     switch (typecode) {
         case CROARING_ART_LEAF_TYPE:
-            return (art_indexed_child_t){
-                .child = CROARING_ART_NULL_REF,
-                .index = 0,
-                .key_chunk = 0,
-            };
+            return art_indexed_child_null();
         case CROARING_ART_NODE4_TYPE:
             return art_node4_child_at((art_node4_t *)node, index);
         case CROARING_ART_NODE16_TYPE:
@@ -1203,7 +1199,7 @@ static art_indexed_child_t art_node_child_at(const art_node_t *node,
             return art_node256_child_at((art_node256_t *)node, index);
         default:
             assert(false);
-            return (art_indexed_child_t){0, 0, 0};
+            return art_indexed_child_null();
     }
 }
 
@@ -1214,11 +1210,7 @@ static art_indexed_child_t art_node_lower_bound(const art_node_t *node,
                                                 art_key_chunk_t key_chunk) {
     switch (typecode) {
         case CROARING_ART_LEAF_TYPE:
-            return (art_indexed_child_t){
-                .child = CROARING_ART_NULL_REF,
-                .index = 0,
-                .key_chunk = 0,
-            };
+            return art_indexed_child_null();
         case CROARING_ART_NODE4_TYPE:
             return art_node4_lower_bound((art_node4_t *)node, key_chunk);
         case CROARING_ART_NODE16_TYPE:
@@ -1229,7 +1221,7 @@ static art_indexed_child_t art_node_lower_bound(const art_node_t *node,
             return art_node256_lower_bound((art_node256_t *)node, key_chunk);
         default:
             assert(false);
-            return (art_indexed_child_t){0, 0, 0};
+            return art_indexed_child_null();
     }
 }
 
@@ -2358,13 +2350,12 @@ bool art_internal_validate(const art_t *art, const char **reason,
     if (art->root == CROARING_ART_NULL_REF) {
         return true;
     }
-    art_internal_validate_t validator = {
-        .reason = reason,
-        .validate_cb = validate_cb,
-        .context = context,
-        .depth = 0,
-        .current_key = CROARING_ZERO_INITIALIZER,
-    };
+    art_internal_validate_t validator;
+    validator.reason = reason;
+    validator.validate_cb = validate_cb;
+    validator.context = context;
+    validator.depth = 0;
+    memset(validator.current_key, 0, sizeof(validator.current_key));
     for (art_typecode_t type = CROARING_ART_LEAF_TYPE;
          type <= CROARING_ART_NODE256_TYPE; ++type) {
         uint64_t capacity = art->capacities[type];
