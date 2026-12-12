@@ -1306,6 +1306,10 @@ Antonio Guilherme Ferreira Viggiano wrote a Redis Module integrating Roaring Bit
 
 Justin Whear contributed a Zig wrapper, located at [https://github.com/jwhear/roaring-zig](https://github.com/jwhear/roaring-zig).
 
+## R
+
+Goldy developed an R wrapper, **roaring**, available at [https://github.com/Shadow-Blades/roaring](https://github.com/Shadow-Blades/roaring).
+
 
 # Mailing list/discussion group
 
