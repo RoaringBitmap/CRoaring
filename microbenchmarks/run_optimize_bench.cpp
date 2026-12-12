@@ -4,12 +4,12 @@
 // "RunOptimizeFresh" runs roaring_bitmap_run_optimize on bitmaps built from
 // the real datasets without run optimization (the copy is not timed).
 // "RunOptimizeAgain" runs it on bitmaps that are already run optimized.
-// "BitsetRunOptimize" times convert_run_optimize on a single bitset container
-// of a given shape. Shapes that stay bitsets are converted in place, so the
-// same containers are reused; for shapes that become run containers, each
-// iteration clones the input (an 8 KiB copy) and frees the result, and that
-// cost is included. Each benchmark cycles through several distinct inputs so
-// that the branch predictor cannot learn them.
+// "BitsetRunOptimize" and "ArrayRunOptimize" time convert_run_optimize on a
+// single bitset or array container of a given shape. Shapes that stay bitsets
+// are converted in place, so the same containers are reused; for shapes that
+// become run containers, each iteration clones the input (an 8 KiB copy) and
+// frees the result, and that cost is included. Each benchmark cycles through
+// several distinct inputs so that the branch predictor cannot learn them.
 #include <algorithm>
 #include <benchmark/benchmark.h>
 #include <cstdio>
@@ -192,6 +192,78 @@ void BitsetRunOptimize(benchmark::State &state, Shape shape) {
     for (bitset_container_t *b : inputs) bitset_container_free(b);
 }
 
+enum ArrayShape : int {
+    kArrRandom4096,  // 4096 random values (~3800 runs, stays an array)
+    kArrRandom1024,  // 1024 random values (stays an array)
+    kArrPairs4096,   // 2048 runs of 2 values: card / 2 runs, stays an array
+    kArrRuns4096,    // 4096 values in runs of ~8 (becomes a run container)
+};
+
+array_container_t *make_array_shape(ArrayShape shape, std::mt19937_64 &gen) {
+    array_container_t *a = array_container_create();
+    switch (shape) {
+        case kArrRandom4096:
+        case kArrRandom1024: {
+            int32_t card = shape == kArrRandom4096 ? 4096 : 1024;
+            std::vector<uint16_t> v;
+            while ((int32_t)v.size() < 2 * card) v.push_back((uint16_t)gen());
+            std::sort(v.begin(), v.end());
+            v.erase(std::unique(v.begin(), v.end()), v.end());
+            std::shuffle(v.begin(), v.end(), gen);
+            v.resize(card);
+            std::sort(v.begin(), v.end());
+            for (uint16_t x : v) array_container_add(a, x);
+            break;
+        }
+        case kArrPairs4096:
+            for (uint32_t k = 0; k < 2048; k++) {
+                uint32_t s = k * 32 + (uint32_t)(gen() % 30);
+                array_container_add(a, (uint16_t)s);
+                array_container_add(a, (uint16_t)(s + 1));
+            }
+            break;
+        case kArrRuns4096: {
+            uint32_t v = 0;
+            while (a->cardinality < 4096) {
+                uint32_t len = 1 + (uint32_t)(gen() % 15);
+                for (uint32_t k = 0; k < len && a->cardinality < 4096; k++)
+                    array_container_add(a, (uint16_t)v++);
+                v += 1 + (uint32_t)(gen() % 8);
+            }
+            break;
+        }
+    }
+    return a;
+}
+
+void ArrayRunOptimize(benchmark::State &state, ArrayShape shape) {
+    std::mt19937_64 gen(4321 + shape);
+    std::vector<array_container_t *> inputs;
+    for (size_t i = 0; i < kInputs; i++)
+        inputs.push_back(make_array_shape(shape, gen));
+    uint8_t type_after;
+    container_t *probe = convert_run_optimize(
+        array_container_clone(inputs[0]), ARRAY_CONTAINER_TYPE, &type_after);
+    bool stays_array = type_after == ARRAY_CONTAINER_TYPE;
+    container_free(probe, type_after);
+    size_t i = 0;
+    for (auto _ : state) {
+        array_container_t *in = inputs[i];
+        i = (i + 1) % kInputs;
+        if (stays_array) {
+            benchmark::DoNotOptimize(
+                convert_run_optimize(in, ARRAY_CONTAINER_TYPE, &type_after));
+        } else {
+            container_t *c = convert_run_optimize(
+                array_container_clone(in), ARRAY_CONTAINER_TYPE, &type_after);
+            benchmark::DoNotOptimize(c);
+            container_free(c, type_after);
+        }
+    }
+    state.SetLabel(stays_array ? "stays array" : "becomes run (incl. clone)");
+    for (array_container_t *a : inputs) array_container_free(a);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -219,6 +291,16 @@ int main(int argc, char **argv) {
         benchmark::RegisterBenchmark(
             (std::string("BitsetRunOptimize/") + s.second).c_str(),
             BitsetRunOptimize, s.first);
+    }
+    const std::pair<ArrayShape, const char *> array_shapes[] = {
+        {kArrRandom4096, "random4096"},
+        {kArrRandom1024, "random1024"},
+        {kArrPairs4096, "2048runsOf2"},
+        {kArrRuns4096, "4096inRunsOf8"}};
+    for (const auto &s : array_shapes) {
+        benchmark::RegisterBenchmark(
+            (std::string("ArrayRunOptimize/") + s.second).c_str(),
+            ArrayRunOptimize, s.first);
     }
     benchmark::Initialize(&argc, argv);
     benchmark::RunSpecifiedBenchmarks();

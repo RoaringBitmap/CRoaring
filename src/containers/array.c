@@ -535,17 +535,115 @@ bool array_container_validate(const array_container_t *v, const char **reason) {
 
 /* Compute the number of runs */
 int32_t array_container_number_of_runs(const array_container_t *ac) {
+    return array_container_number_of_runs_up_to(ac, INT32_MAX);
+}
+
+// The limit is checked every ARRAY_RUNS_CHUNK values.
+#define ARRAY_RUNS_CHUNK 256
+
+// Every value starts a run unless it follows its predecessor. The values are
+// strictly increasing, so array[i - 1] + 1 cannot wrap around to a match.
+// Counts the runs started by array[start..card), adding them to runs. The
+// loop has no branch on the data and compilers vectorize it.
+static int32_t scalar_array_number_of_runs_up_to(const uint16_t *array,
+                                                 int32_t card, int32_t start,
+                                                 int32_t runs, int32_t limit) {
+    for (int32_t i = start; i < card;) {
+        int32_t end = card - i > ARRAY_RUNS_CHUNK ? i + ARRAY_RUNS_CHUNK : card;
+        int32_t continuing = 0;
+        for (int32_t j = i; j < end; ++j) {
+            continuing += (array[j] == (uint16_t)(array[j - 1] + 1));
+        }
+        runs += (end - i) - continuing;
+        i = end;
+        if (runs > limit) return runs;
+    }
+    return runs;
+}
+
+#if CROARING_IS_X64
+CROARING_TARGET_AVX2
+// Compilers vectorize the scalar loop, but counting continuations in 16-bit
+// lanes, as here, is 2 to 4 times faster.
+static int32_t avx2_array_number_of_runs_up_to(const uint16_t *array,
+                                               int32_t card, int32_t limit) {
+    const __m256i one = _mm256_set1_epi16(1);
+    int32_t runs = 1;
+    int32_t i = 1;
+    while (card - i >= 16) {
+        int32_t n = card - i;
+        if (n > ARRAY_RUNS_CHUNK) n = ARRAY_RUNS_CHUNK;
+        n &= ~15;
+        // each lane counts at most ARRAY_RUNS_CHUNK / 16 continuations
+        __m256i continuing = _mm256_setzero_si256();
+        for (int32_t j = i; j < i + n; j += 16) {
+            __m256i cur = _mm256_loadu_si256((const __m256i *)(array + j));
+            __m256i prev = _mm256_loadu_si256((const __m256i *)(array + j - 1));
+            continuing = _mm256_sub_epi16(
+                continuing,
+                _mm256_cmpeq_epi16(cur, _mm256_add_epi16(prev, one)));
+        }
+        // the lanes fit in their low bytes
+        __m256i sums = _mm256_sad_epu8(continuing, _mm256_setzero_si256());
+        __m128i t = _mm_add_epi64(_mm256_castsi256_si128(sums),
+                                  _mm256_extracti128_si256(sums, 1));
+        runs += n - (int32_t)(_mm_cvtsi128_si64(t) + _mm_extract_epi64(t, 1));
+        i += n;
+        if (runs > limit) return runs;
+    }
+    return scalar_array_number_of_runs_up_to(array, card, i, runs, limit);
+}
+CROARING_UNTARGET_AVX2
+#elif defined(CROARING_USENEON)
+static int32_t neon_array_number_of_runs_up_to(const uint16_t *array,
+                                               int32_t card, int32_t limit) {
+    const uint16x8_t one = vdupq_n_u16(1);
+    int32_t runs = 1;
+    int32_t i = 1;
+    while (card - i >= 8) {
+        int32_t n = card - i;
+        if (n > ARRAY_RUNS_CHUNK) n = ARRAY_RUNS_CHUNK;
+        n &= ~7;
+        // each lane counts at most ARRAY_RUNS_CHUNK / 8 continuations
+        uint16x8_t continuing = vdupq_n_u16(0);
+        for (int32_t j = i; j < i + n; j += 8) {
+            uint16x8_t cur = vld1q_u16(array + j);
+            uint16x8_t prev = vld1q_u16(array + j - 1);
+            continuing =
+                vsubq_u16(continuing, vceqq_u16(cur, vaddq_u16(prev, one)));
+        }
+        uint64x2_t sums = vpaddlq_u32(vpaddlq_u16(continuing));
+        runs +=
+            n - (int32_t)(vgetq_lane_u64(sums, 0) + vgetq_lane_u64(sums, 1));
+        i += n;
+        if (runs > limit) return runs;
+    }
+    return scalar_array_number_of_runs_up_to(array, card, i, runs, limit);
+}
+#endif
+
+int32_t array_container_number_of_runs_up_to(const array_container_t *ac,
+                                             int32_t limit) {
     const uint16_t *array = ac->array;
     const int32_t card = ac->cardinality;
-    if (card == 0) return 0;
-    // Every value starts a run unless it follows its predecessor. The values
-    // are strictly increasing, so array[i - 1] + 1 cannot wrap around to a
-    // match. The loop has no branch on the data and compilers vectorize it.
-    int32_t continuing = 0;
-    for (int32_t i = 1; i < card; ++i) {
-        continuing += (array[i] == (uint16_t)(array[i - 1] + 1));
+    if (card < 16) {
+        // Too short for vectors; many containers are tiny, so this path
+        // skips the dispatch.
+        if (card == 0) return 0;
+        int32_t runs = card;
+        for (int32_t i = 1; i < card; ++i) {
+            runs -= (array[i] == (uint16_t)(array[i - 1] + 1));
+        }
+        return runs;
     }
-    return card - continuing;
+#if CROARING_IS_X64
+    if (croaring_hardware_support() & ROARING_SUPPORTS_AVX2) {
+        return avx2_array_number_of_runs_up_to(array, card, limit);
+    }
+#elif defined(CROARING_USENEON)
+    return neon_array_number_of_runs_up_to(array, card, limit);
+#endif
+    return scalar_array_number_of_runs_up_to(array, card, 1, 1, limit);
 }
 
 /**

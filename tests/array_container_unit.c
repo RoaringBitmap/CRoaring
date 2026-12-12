@@ -10,6 +10,8 @@
 
 #include <roaring/containers/array.h>
 #include <roaring/containers/bitset.h>
+#include <roaring/containers/containers.h>
+#include <roaring/containers/convert.h>
 #include <roaring/containers/mixed_equal.h>
 #include <roaring/misc/configreport.h>
 
@@ -215,6 +217,26 @@ DEFINE_TEST(select_test) {
     array_container_free(B);
 }
 
+// array_container_number_of_runs_up_to must be exact up to the limit, and a
+// lower bound above it.
+static void check_number_of_runs_up_to(const array_container_t* a,
+                                       int32_t expected) {
+    const int32_t limits[] = {0, 1, 7, 100, 1000, 2000, INT32_MAX};
+    for (size_t l = 0; l < sizeof(limits) / sizeof(limits[0]); l++) {
+        int32_t got = array_container_number_of_runs_up_to(a, limits[l]);
+        if (expected <= limits[l]) {
+            assert_int_equal(got, expected);
+        } else {
+            assert_true(got > limits[l]);
+            assert_true(got <= expected);
+        }
+    }
+    int32_t half = a->cardinality / 2;
+    int32_t got = array_container_number_of_runs_up_to(a, half);
+    assert_true(expected <= half ? got == expected
+                                 : (got > half && got <= expected));
+}
+
 // Compares array_container_number_of_runs with a direct count, including
 // runs that end at 65535.
 DEFINE_TEST(number_of_runs_test) {
@@ -242,6 +264,29 @@ DEFINE_TEST(number_of_runs_test) {
             array_container_add(a, 65535);
         }
         assert_int_equal(array_container_number_of_runs(a), expected);
+        check_number_of_runs_up_to(a, expected);
+    }
+    // Short arrays, and the tails left over by vectors of 8, 16 or 32 values:
+    // single values, then runs of 2, then a mix.
+    for (int32_t card = 1; card <= 100; ++card) {
+        for (int pattern = 0; pattern < 3; ++pattern) {
+            a->cardinality = 0;
+            int32_t expected = 0;
+            int prev = -2;
+            uint32_t v = 65535 - 3 * (uint32_t)card;
+            for (int32_t k = 0; k < card; ++k) {
+                if ((int)v != prev + 1) expected++;
+                array_container_add(a, (uint16_t)v);
+                prev = (int)v;
+                rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+                uint32_t gap = pattern == 0   ? 2
+                               : pattern == 1 ? 1 + (uint32_t)(k & 1)
+                                              : 1 + (uint32_t)(rng >> 63);
+                v += gap;
+            }
+            assert_int_equal(array_container_number_of_runs(a), expected);
+            check_number_of_runs_up_to(a, expected);
+        }
     }
     a->cardinality = 0;
     array_container_add(a, 65535);
@@ -252,6 +297,47 @@ DEFINE_TEST(number_of_runs_test) {
     }
     assert_int_equal(array_container_number_of_runs(a), 1);
     array_container_free(a);
+}
+
+// convert_run_optimize must pick a run container exactly when it is smaller
+// than the array, around the threshold of card / 2 runs.
+DEFINE_TEST(run_optimize_array_choice_test) {
+    uint64_t rng = 7;
+    for (int iter = 0; iter < 3000; ++iter) {
+        array_container_t* a = array_container_create();
+        assert_non_null(a);
+        rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+        int32_t target = 1 + (int32_t)((rng >> 33) % DEFAULT_MAX_SIZE);
+        rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+        // probability (out of 64) that a value continues the previous run;
+        // around 32 the counts straddle card / 2
+        uint32_t p_continue = 24 + (uint32_t)((rng >> 33) % 17);
+        int32_t runs = 0;
+        int prev = -2;
+        uint32_t v = (uint32_t)(rng >> 60);
+        while (a->cardinality < target && v < (1 << 16)) {
+            if ((int)v != prev + 1) runs++;
+            array_container_add(a, (uint16_t)v);
+            prev = (int)v;
+            rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+            v += ((rng >> 58) < p_continue) ? 1 : 2 + (uint32_t)(rng >> 62);
+        }
+        int32_t card = a->cardinality;
+        uint8_t expected_type =
+            run_container_serialized_size_in_bytes(runs) <
+                    array_container_serialized_size_in_bytes(card)
+                ? RUN_CONTAINER_TYPE
+                : ARRAY_CONTAINER_TYPE;
+        uint8_t type_after;
+        container_t* c =
+            convert_run_optimize(a, ARRAY_CONTAINER_TYPE, &type_after);
+        assert_int_equal(type_after, expected_type);
+        assert_int_equal(container_get_cardinality(c, type_after), card);
+        if (type_after == RUN_CONTAINER_TYPE) {
+            assert_int_equal(CAST_run(c)->n_runs, runs);
+        }
+        container_free(c, type_after);
+    }
 }
 
 DEFINE_TEST(capacity_test) {
@@ -488,6 +574,7 @@ int main() {
         cmocka_unit_test(select_test),
         cmocka_unit_test(capacity_test),
         cmocka_unit_test(number_of_runs_test),
+        cmocka_unit_test(run_optimize_array_choice_test),
         cmocka_unit_test_teardown(shrink_to_fit_answers_bytes_test,
                                   test_reset_memory_hook_teardown),
         cmocka_unit_test_teardown(shrink_to_fit_failed_realloc_test,

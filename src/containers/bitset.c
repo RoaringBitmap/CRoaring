@@ -1064,8 +1064,8 @@ int bitset_container_number_of_runs(const bitset_container_t *bc) {
 // words is cheaper than counting them and, unlike a per-word check, adds no
 // unpredictable branch. The limit is checked once per block, so the exact
 // count does not get slower.
-int32_t bitset_container_number_of_runs_up_to(const bitset_container_t *bc,
-                                              int32_t limit) {
+static int32_t scalar_bitset_container_number_of_runs_up_to(
+    const bitset_container_t *bc, int32_t limit) {
     const uint64_t *words = bc->words;
     int32_t num_runs = 0;
     uint64_t carry = 0;  // top bit of the previous word
@@ -1083,6 +1083,125 @@ int32_t bitset_container_number_of_runs_up_to(const bitset_container_t *bc,
         if (num_runs > limit) return num_runs;
     }
     return num_runs;
+}
+
+#if CROARING_IS_X64
+// The SIMD versions below load the words preceding each vector by an
+// unaligned load one word back, so that the carry (the top bit of the
+// previous word) needs no state; only the first vector, which has no
+// preceding word, builds its predecessors by a permutation. The limit is
+// checked every 64 words.
+
+CROARING_TARGET_AVX2
+// Run starts of v, given the words p that precede each of its words.
+static inline __m256i avx2_run_starts(__m256i v, __m256i p) {
+    return _mm256_andnot_si256(
+        _mm256_or_si256(_mm256_slli_epi64(v, 1), _mm256_srli_epi64(p, 63)), v);
+}
+
+// Number of set bits of each byte of v (at most 8).
+static inline __m256i avx2_popcount_bytes(__m256i v) {
+    const __m256i lookup =
+        _mm256_setr_epi8(0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1,
+                         1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4);
+    const __m256i low_mask = _mm256_set1_epi8(0x0f);
+    const __m256i lo = _mm256_and_si256(v, low_mask);
+    const __m256i hi = _mm256_and_si256(_mm256_srli_epi16(v, 4), low_mask);
+    return _mm256_add_epi8(_mm256_shuffle_epi8(lookup, lo),
+                           _mm256_shuffle_epi8(lookup, hi));
+}
+
+// Like the scalar version, it skips blocks of 8 empty words: with AVX2 this
+// remains a win on sparse bitsets and costs about 10% on dense ones.
+static int32_t avx2_bitset_container_number_of_runs_up_to(
+    const bitset_container_t *bc, int32_t limit) {
+    const uint64_t *words = bc->words;
+    const __m256i zero = _mm256_setzero_si256();
+    __m256i v0 = _mm256_loadu_si256((const __m256i *)words);
+    __m256i p0 =
+        _mm256_blend_epi32(_mm256_permute4x64_epi64(v0, 0x90), zero, 0x03);
+    __m256i v1 = _mm256_loadu_si256((const __m256i *)(words + 4));
+    __m256i p1 = _mm256_loadu_si256((const __m256i *)(words + 3));
+    // byte counters: each block adds at most 16 to a byte, so 8 blocks fit
+    __m256i counts = _mm256_add_epi8(avx2_popcount_bytes(avx2_run_starts(v0, p0)),
+                                     avx2_popcount_bytes(avx2_run_starts(v1, p1)));
+    __m256i total = zero;
+    int32_t num_runs = 0;
+    for (int i = 8; i < BITSET_CONTAINER_SIZE_IN_WORDS; i += 64) {
+        int end = i + 64 < BITSET_CONTAINER_SIZE_IN_WORDS
+                      ? i + 64
+                      : BITSET_CONTAINER_SIZE_IN_WORDS;
+        for (int j = i; j < end; j += 8) {
+            v0 = _mm256_loadu_si256((const __m256i *)(words + j));
+            v1 = _mm256_loadu_si256((const __m256i *)(words + j + 4));
+            __m256i any = _mm256_or_si256(v0, v1);
+            if (_mm256_testz_si256(any, any)) continue;
+            p0 = _mm256_loadu_si256((const __m256i *)(words + j - 1));
+            p1 = _mm256_loadu_si256((const __m256i *)(words + j + 3));
+            counts = _mm256_add_epi8(
+                counts,
+                _mm256_add_epi8(avx2_popcount_bytes(avx2_run_starts(v0, p0)),
+                                avx2_popcount_bytes(avx2_run_starts(v1, p1))));
+        }
+        total = _mm256_add_epi64(total, _mm256_sad_epu8(counts, zero));
+        counts = zero;
+        __m128i t = _mm_add_epi64(_mm256_castsi256_si128(total),
+                                  _mm256_extracti128_si256(total, 1));
+        num_runs = (int32_t)(_mm_cvtsi128_si64(t) + _mm_extract_epi64(t, 1));
+        if (num_runs > limit) return num_runs;
+    }
+    return num_runs;
+}
+CROARING_UNTARGET_AVX2
+
+#if CROARING_COMPILER_SUPPORTS_AVX512
+CROARING_TARGET_AVX512
+static inline __m512i avx512_run_starts(__m512i v, __m512i p) {
+    return _mm512_andnot_si512(
+        _mm512_or_si512(_mm512_slli_epi64(v, 1), _mm512_srli_epi64(p, 63)), v);
+}
+
+static int32_t avx512_bitset_container_number_of_runs_up_to(
+    const bitset_container_t *bc, int32_t limit) {
+    const uint64_t *words = bc->words;
+    __m512i v = _mm512_loadu_si512(words);
+    // words[-1..6], with zero for words[-1]
+    __m512i p = _mm512_alignr_epi64(v, _mm512_setzero_si512(), 7);
+    __m512i total = _mm512_popcnt_epi64(avx512_run_starts(v, p));
+    int32_t num_runs = 0;
+    for (int i = 8; i < BITSET_CONTAINER_SIZE_IN_WORDS; i += 64) {
+        int end = i + 64 < BITSET_CONTAINER_SIZE_IN_WORDS
+                      ? i + 64
+                      : BITSET_CONTAINER_SIZE_IN_WORDS;
+        for (int j = i; j < end; j += 8) {
+            v = _mm512_loadu_si512(words + j);
+            p = _mm512_loadu_si512(words + j - 1);
+            total = _mm512_add_epi64(total,
+                                     _mm512_popcnt_epi64(avx512_run_starts(v, p)));
+        }
+        num_runs = (int32_t)simd_sum_epu64(total);
+        if (num_runs > limit) return num_runs;
+    }
+    return num_runs;
+}
+CROARING_UNTARGET_AVX512
+#endif  // CROARING_COMPILER_SUPPORTS_AVX512
+#endif  // CROARING_IS_X64
+
+int32_t bitset_container_number_of_runs_up_to(const bitset_container_t *bc,
+                                              int32_t limit) {
+#if CROARING_IS_X64
+    int support = croaring_hardware_support();
+#if CROARING_COMPILER_SUPPORTS_AVX512
+    if (support & ROARING_SUPPORTS_AVX512) {
+        return avx512_bitset_container_number_of_runs_up_to(bc, limit);
+    }
+#endif  // CROARING_COMPILER_SUPPORTS_AVX512
+    if (support & ROARING_SUPPORTS_AVX2) {
+        return avx2_bitset_container_number_of_runs_up_to(bc, limit);
+    }
+#endif  // CROARING_IS_X64
+    return scalar_bitset_container_number_of_runs_up_to(bc, limit);
 }
 
 
