@@ -153,6 +153,14 @@ int array_container_to_uint32_array(void *vout, const array_container_t *cont,
 /* Compute the number of runs */
 int32_t array_container_number_of_runs(const array_container_t *ac);
 
+/**
+ * Return the number of runs, but may stop counting and return a partial
+ * count once it exceeds limit. Any returned value greater than limit is a
+ * lower bound on the number of runs; otherwise it is exact.
+ */
+int32_t array_container_number_of_runs_up_to(const array_container_t *ac,
+                                             int32_t limit);
+
 /*
  * Print this container using printf (useful for debugging).
  */
