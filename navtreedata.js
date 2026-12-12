@@ -86,12 +86,13 @@ var NAVTREE =
       [ "Rust", "index.html#autotoc_md54", null ],
       [ "D", "index.html#autotoc_md55", null ],
       [ "Redis Module", "index.html#autotoc_md56", null ],
-      [ "Zig", "index.html#autotoc_md57", null ]
+      [ "Zig", "index.html#autotoc_md57", null ],
+      [ "R", "index.html#autotoc_md58", null ]
     ] ],
-    [ "Mailing list/discussion group", "index.html#autotoc_md58", null ],
-    [ "Contributing", "index.html#autotoc_md59", null ],
-    [ "Stars", "index.html#autotoc_md60", null ],
-    [ "References about Roaring", "index.html#autotoc_md61", null ],
+    [ "Mailing list/discussion group", "index.html#autotoc_md59", null ],
+    [ "Contributing", "index.html#autotoc_md60", null ],
+    [ "Stars", "index.html#autotoc_md61", null ],
+    [ "References about Roaring", "index.html#autotoc_md62", null ],
     [ "Classes", "annotated.html", [
       [ "Class List", "annotated.html", "annotated_dup" ],
       [ "Class Index", "classes.html", null ],

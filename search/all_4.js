@@ -14,7 +14,7 @@ var searchData=
   ['container_5findex_11',['container_index',['../da/d27/structroaring__uint32__iterator__s.html#a0e3db4bb59369a55459bd1adeaa7f554',1,'roaring_uint32_iterator_s']]],
   ['container_5fit_12',['container_it',['../da/d27/structroaring__uint32__iterator__s.html#ada5b5422d9ea7874b52802adae40f25c',1,'roaring_uint32_iterator_s']]],
   ['contents_13',['Table of Contents',['../index.html#autotoc_md1',1,'']]],
-  ['contributing_14',['Contributing',['../index.html#autotoc_md59',1,'']]],
+  ['contributing_14',['Contributing',['../index.html#autotoc_md60',1,'']]],
   ['conventional_20bitsets_20c_15',['Conventional bitsets (C)',['../index.html#autotoc_md38',1,'']]],
   ['cpm_20dependency_16',['Using Roaring as a CPM dependency',['../index.html#autotoc_md10',1,'']]],
   ['creation_20and_20destruction_17',['Creation and Destruction',['../index.html#autotoc_md15',1,'']]],

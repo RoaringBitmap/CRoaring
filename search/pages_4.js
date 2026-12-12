@@ -11,7 +11,7 @@ var searchData=
   ['compressed_2064_20bit_20roaring_20bitmaps_20c_8',['Compressed 64-bit Roaring bitmaps (C)',['../index.html#autotoc_md37',1,'']]],
   ['conan_9',['Usage (Using &lt;span class=&quot;tt&quot;&gt;conan&lt;/span&gt;)',['../index.html#autotoc_md42',1,'']]],
   ['contents_10',['Table of Contents',['../index.html#autotoc_md1',1,'']]],
-  ['contributing_11',['Contributing',['../index.html#autotoc_md59',1,'']]],
+  ['contributing_11',['Contributing',['../index.html#autotoc_md60',1,'']]],
   ['conventional_20bitsets_20c_12',['Conventional bitsets (C)',['../index.html#autotoc_md38',1,'']]],
   ['cpm_20dependency_13',['Using Roaring as a CPM dependency',['../index.html#autotoc_md10',1,'']]],
   ['creation_20and_20destruction_14',['Creation and Destruction',['../index.html#autotoc_md15',1,'']]],

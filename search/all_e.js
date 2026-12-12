@@ -2,7 +2,7 @@ var searchData=
 [
   ['macos_0',['Usage (Using &lt;span class=&quot;tt&quot;&gt;vcpkg&lt;/span&gt; on Windows, Linux and macOS)',['../index.html#autotoc_md43',1,'']]],
   ['macos_20visual_20studio_20or_20openharmony_20users_20should_20see_20below_1',['Building with cmake (Linux and macOS, Visual Studio or OpenHarmony users should see below)',['../index.html#autotoc_md40',1,'']]],
-  ['mailing_20list_20discussion_20group_2',['Mailing list/discussion group',['../index.html#autotoc_md58',1,'']]],
+  ['mailing_20list_20discussion_20group_2',['Mailing list/discussion group',['../index.html#autotoc_md59',1,'']]],
   ['main_20api_20functions_3',['Main API functions',['../index.html#autotoc_md14',1,'']]],
   ['main_20classes_4',['Main Classes',['../index.html#autotoc_md24',1,'']]],
   ['max_5',['max',['../d3/d72/structroaring__uint32__range__closed__s.html#a63abe612e826cf2b7823ae3542687d01',1,'roaring_uint32_range_closed_s::max'],['../d4/d9f/structroaring64__range__closed__s.html#a661602229cfd5d942cef359a3746edc5',1,'roaring64_range_closed_s::max']]],
