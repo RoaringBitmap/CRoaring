@@ -235,10 +235,19 @@ container_t *convert_run_optimize(container_t *c, uint8_t typecode_original,
     } else if (typecode_original == ARRAY_CONTAINER_TYPE) {
         // it might need to be converted to a run container.
         array_container_t *c_qua_array = CAST_array(c);
-        int32_t n_runs = array_container_number_of_runs(c_qua_array);
+        int32_t card = array_container_cardinality(c_qua_array);
+        // A run container (2 + 4 * n_runs bytes, with n_runs >= 1) cannot be
+        // smaller than the array (2 * card bytes) if card <= 3, which is
+        // common, or if there are more than card / 2 runs: then the exact
+        // count is not needed (sparse arrays have many runs).
+        if (card <= 3) {
+            *typecode_after = ARRAY_CONTAINER_TYPE;
+            return c;
+        }
+        int32_t n_runs =
+            array_container_number_of_runs_up_to(c_qua_array, card / 2);
         int32_t size_as_run_container =
             run_container_serialized_size_in_bytes(n_runs);
-        int32_t card = array_container_cardinality(c_qua_array);
         int32_t size_as_array_container =
             array_container_serialized_size_in_bytes(card);
 
