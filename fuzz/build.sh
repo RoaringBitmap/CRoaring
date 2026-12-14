@@ -36,3 +36,11 @@ $CXX $CXXFLAGS $LIB_FUZZING_ENGINE fuzzer_cc.o   \
 
 zip $OUT/croaring_fuzzer_seed_corpus.zip $SRC/croaring/tests/testdata/*bin
 cp $SRC/croaring/tests/testdata/*bin $OUT/
+
+# bitset component fuzzer (croaring_fuzzer_bitset)
+$CC $CFLAGS  \
+     -I$SRC/croaring/include \
+     -c $SRC/croaring_fuzzer_bitset.c -o fuzzer_bitset.o
+
+$CXX $CXXFLAGS $LIB_FUZZING_ENGINE fuzzer_bitset.o   \
+     -o $OUT/croaring_fuzzer_bitset $SRC/croaring/build-dir/src/libroaring.a
