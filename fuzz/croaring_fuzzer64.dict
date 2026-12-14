@@ -1,0 +1,23 @@
+# Tokens for the roaring64 portable format and the frozen formats. All values
+# are multi-byte fields traceable to the format spec / src code: bucket
+# counts, serial cookies, run flags, and cardinality thresholds.
+# - portable64 header: uint64 bucket count (LE), must be <= 0xFFFFFFFF
+"lc64_bucket_count_0=\x00\x00\x00\x00\x00\x00\x00\x00"
+"lc64_bucket_count_1=\x01\x00\x00\x00\x00\x00\x00\x00"
+"lc64_bucket_count_3=\x03\x00\x00\x00\x00\x00\x00\x00"
+"lc64_bucket_count_max=\xff\xff\xff\xff\x00\x00\x00\x00"
+"lc64_bucket_high32_ffff=\xff\xff\xff\xff"
+"lc64_bucket_high32_1=\x01\x00\x00\x00"
+# - 32-bit portable serial cookies (roaring_array.h: SERIAL_COOKIE=12347,
+#   SERIAL_COOKIE_NO_RUNCONTAINER=12346), upper 16 bits carry size-1
+"p32_cookie_no_run=\xee\x30\x00\x00"
+"p32_cookie_run_1=\x3f\x30\x00\x00"
+"p32_cookie_run_2=\x40\x30\x01\x00"
+"p32_cookie_run_3=\x41\x30\x02\x00"
+# - cardinality-1 field: 4095 -> array container, 4096 -> bitset container
+"p32_card_array_max=\xff\x0f"
+"p32_card_bitset_min=\x00\x10"
+# - run container flag byte set
+"p32_run_flag_byte=\xff"
+# - frozen (32-bit standard format) cookie, FROZEN_COOKIE=13766 (src/roaring.c)
+"std32_frozen_cookie=\xc6\x35\x00\x00"
