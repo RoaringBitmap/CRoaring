@@ -36,3 +36,14 @@ $CXX $CXXFLAGS $LIB_FUZZING_ENGINE fuzzer_cc.o   \
 
 zip $OUT/croaring_fuzzer_seed_corpus.zip $SRC/croaring/tests/testdata/*bin
 cp $SRC/croaring/tests/testdata/*bin $OUT/
+
+# C++ 64-bit differential fuzzer (croaring_fuzzer_cc64)
+$CXX $CFLAGS $CXXFLAGS  \
+     -I$SRC/croaring/include \
+     -I$SRC/croaring \
+     -c $SRC/croaring_fuzzer_cc64.cc -o fuzzer_cc64.o
+
+$CXX $CXXFLAGS $LIB_FUZZING_ENGINE fuzzer_cc64.o   \
+     -o $OUT/croaring_fuzzer_cc64 $SRC/croaring/build-dir/src/libroaring.a
+
+cp $SRC/croaring_fuzzer_cc64.options $OUT/
