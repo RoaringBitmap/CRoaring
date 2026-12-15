@@ -169,11 +169,18 @@ class Roaring {
      * It may throw std::runtime_error if there is insufficient memory.
      */
     Roaring &operator=(const Roaring &r) {
+        if (this == &r) {
+            return *this;
+        }
+        // Read before release(): a frozen destination does not own `r`.
+        const bool cow = api::roaring_bitmap_get_copy_on_write(&r.roaring);
+        if (roaring.high_low_container.flags & ROARING_FLAG_FROZEN) {
+            release();
+        }
         if (!api::roaring_bitmap_overwrite(&roaring, &r.roaring)) {
             ROARING_TERMINATE("failed memory alloc in assignment");
         }
-        api::roaring_bitmap_set_copy_on_write(
-            &roaring, api::roaring_bitmap_get_copy_on_write(&r.roaring));
+        api::roaring_bitmap_set_copy_on_write(&roaring, cow);
         return *this;
     }
 
@@ -182,7 +189,10 @@ class Roaring {
      * discard the current content.
      */
     Roaring &operator=(Roaring &&r) noexcept {
-        api::roaring_bitmap_clear(&roaring);  // free this class's allocations
+        if (this == &r) {
+            return *this;
+        }
+        release();
 
         // !!! See notes in the Move Constructor regarding roaring_bitmap_move()
         //
@@ -324,9 +334,10 @@ class Roaring {
     }
 
     /**
-     * Clears the bitmap.
+     * Clears the bitmap. A frozen view becomes an ordinary empty bitmap.
+     * The buffer passed to frozenView() is not freed.
      */
-    void clear() { api::roaring_bitmap_clear(&roaring); }
+    void clear() { release(); }
 
     /**
      * Returns the greatest value in the set, or 0 if the set is empty.
@@ -944,25 +955,9 @@ class Roaring {
     }
 
     /**
-     * Destructor.  By contract, calling roaring_bitmap_clear() is enough to
-     * release all auxiliary memory used by the structure.
+     * Destructor. A frozen view frees its arena, not the caller's buffer.
      */
-    ~Roaring() {
-        if (!(roaring.high_low_container.flags & ROARING_FLAG_FROZEN)) {
-            api::roaring_bitmap_clear(&roaring);
-        } else {
-            // The roaring member variable copies the `roaring_bitmap_t` and
-            // nested `roaring_array_t` structures by value and is freed in the
-            // constructor, however the underlying memory arena used for the
-            // container data is not freed with it. Here we derive the arena
-            // pointer from the second arena allocation in
-            // `roaring_bitmap_frozen_view` and free it as well.
-            roaring_bitmap_free(
-                (roaring_bitmap_t *)((char *)
-                                         roaring.high_low_container.containers -
-                                     sizeof(roaring_bitmap_t)));
-        }
-    }
+    ~Roaring() { release(); }
 
     friend class RoaringSetBitBiDirectionalIterator;
     typedef RoaringSetBitBiDirectionalIterator const_iterator;
@@ -989,6 +984,24 @@ class Roaring {
     const_iterator end() const;
 
     roaring_bitmap_t roaring;
+
+   private:
+    /**
+     * Free owned memory and leave an empty bitmap. A frozen view frees the
+     * arena at containers minus sizeof(roaring_bitmap_t). Payloads stay in
+     * the caller's buffer.
+     */
+    void release() noexcept {
+        if (roaring.high_low_container.flags & ROARING_FLAG_FROZEN) {
+            api::roaring_bitmap_free(
+                (roaring_bitmap_t *)((char *)
+                                         roaring.high_low_container.containers -
+                                     sizeof(roaring_bitmap_t)));
+            api::roaring_bitmap_init_cleared(&roaring);
+        } else {
+            api::roaring_bitmap_clear(&roaring);
+        }
+    }
 };
 
 /**
