@@ -48,6 +48,44 @@ DEFINE_TEST(setandextract_uint16) {
     }
 }
 
+#if CROARING_IS_X64
+// Low 16 bits set, output sized to those 16 values. The SSE loop used to
+// enter on 16 free slots and then store eight lanes for each clear byte.
+DEFINE_TEST(sse_uint16_extract_exact_capacity) {
+    if ((croaring_hardware_support() & ROARING_SUPPORTS_AVX2) == 0) {
+        return;
+    }
+    uint64_t word = 0xFFFF;
+    uint16_t got[16];
+    uint16_t want[16];
+    for (int i = 0; i < 16; i++) want[i] = (uint16_t)i;
+    size_t n = bitset_extract_setbits_sse_uint16(&word, 1, got, 16, 0);
+    assert_int_equal(n, 16);
+    assert_true(memcmp(got, want, sizeof(want)) == 0);
+
+    word = ~UINT64_C(0);
+    n = bitset_extract_setbits_sse_uint16(&word, 1, got, 16, 0);
+    assert_int_equal(n, 16);
+    assert_true(memcmp(got, want, sizeof(want)) == 0);
+
+    uint16_t mid[64];
+    n = bitset_extract_setbits_sse_uint16(&word, 1, mid, 64, 5);
+    assert_int_equal(n, 64);
+    for (int i = 0; i < 64; i++) {
+        assert_int_equal(mid[i], (uint16_t)(5 + i));
+    }
+
+    uint64_t words[4];
+    uint16_t exact[64];
+    for (int i = 0; i < 4; i++) words[i] = 0xFFFF;
+    n = bitset_extract_setbits_sse_uint16(words, 4, exact, 64, 0);
+    assert_int_equal(n, 64);
+    for (int i = 0; i < 64; i++) {
+        assert_int_equal(exact[i], (uint16_t)((i / 16) * 64 + (i % 16)));
+    }
+}
+#endif
+
 DEFINE_TEST(setandextract_uint32) {
     const unsigned int bitset_size = 1 << 16;
     const unsigned int bitset_size_in_words =
@@ -407,6 +445,9 @@ int main() {
 
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(setandextract_uint16),
+#if CROARING_IS_X64
+        cmocka_unit_test(sse_uint16_extract_exact_capacity),
+#endif
         cmocka_unit_test(setandextract_uint32),
 #if CROARING_IS_X64 && CROARING_COMPILER_SUPPORTS_AVX512
         cmocka_unit_test(avx512_extract_matches_scalar),

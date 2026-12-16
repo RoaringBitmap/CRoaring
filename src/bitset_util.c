@@ -1011,9 +1011,9 @@ size_t bitset_extract_setbits_sse_uint16(const uint64_t *words, size_t length,
     __m128i incVec = _mm_set1_epi16(64);
     __m128i add8 = _mm_set1_epi16(8);
     uint16_t *safeout = out + outcapacity;
-    const int numberofbytes = 2;  // process two bytes at a time
     size_t i = 0;
-    for (; (i < length) && (out + numberofbytes * 8 <= safeout); ++i) {
+    // Empty bytes still store eight lanes, so a word needs a full 64 slots.
+    for (; (i < length) && ((size_t)(safeout - out) >= 64); ++i) {
         uint64_t w = words[i];
         if (w == 0) {
             baseVec = _mm_add_epi16(baseVec, incVec);
