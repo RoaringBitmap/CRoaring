@@ -230,8 +230,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             char *buf = (char *)aligned_alloc(32, padded);
             if (buf) {
                 roaring_bitmap_frozen_serialize(bmps[0], buf);
-                const roaring_bitmap_t *view = roaring_bitmap_frozen_view(
-                    buf, size);
+                const roaring_bitmap_t *view =
+                    roaring_bitmap_frozen_view(buf, size);
                 if (view) {
                     eq_abort(bmps[0], view, "frozen round trip");
                     (void)roaring_bitmap_minimum(view);
@@ -312,8 +312,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
     // ---- raw streams: the standard-format parser gets no fuzzing today ----
     {
-        roaring_bitmap_t *m =
-            roaring_bitmap_deserialize_safe(data, size);
+        roaring_bitmap_t *m = roaring_bitmap_deserialize_safe(data, size);
         if (m) {
             const char *reason = NULL;
             if (roaring_bitmap_internal_validate(m, &reason)) {

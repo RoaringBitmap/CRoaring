@@ -35,8 +35,8 @@ std::vector<uint64_t> ConsumeValues(FuzzedDataProvider &fdp) {
         // the map side), half scattered over the 48-bit space (bucket
         // creation on both sides).
         if (i % 2 == 0) {
-            values.push_back(fdp.ConsumeIntegralInRange<uint64_t>(
-                0, 200000ull));
+            values.push_back(
+                fdp.ConsumeIntegralInRange<uint64_t>(0, 200000ull));
         } else {
             values.push_back(fdp.ConsumeIntegral<uint64_t>() & kValueMask);
         }
@@ -171,8 +171,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     // Iterator walks must count the same on both sides.
     {
         uint64_t counted = 0;
-        for (roaring::Roaring64::const_iterator i = art.begin();
-             i != art.end(); i++) {
+        for (roaring::Roaring64::const_iterator i = art.begin(); i != art.end();
+             i++) {
             counted++;
             if (counted > (1ull << 20)) break;  // bounded walk
         }

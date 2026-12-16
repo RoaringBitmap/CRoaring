@@ -67,8 +67,8 @@ static bool count_iter(uint64_t value, void *ptr) {
 
 // ---- one fuzz-driven operation on the persistent bitmap -------------------
 
-static void do_op(reader_t *r, roaring64_bitmap_t *r1,
-                  roaring64_bitmap_t **r2, uint8_t op) {
+static void do_op(reader_t *r, roaring64_bitmap_t *r1, roaring64_bitmap_t **r2,
+                  uint8_t op) {
     uint64_t v1 = rd_u64(r);
     uint64_t v2 = rd_u64(r);
     uint64_t lo, hi;
@@ -202,9 +202,9 @@ static void do_op(reader_t *r, roaring64_bitmap_t *r1,
             break;
         case 12:  // iterators
         case 13: {
-            roaring64_iterator_t *it =
-                (op % 20 == 12) ? roaring64_iterator_create(r1)
-                                : roaring64_iterator_create_last(r1);
+            roaring64_iterator_t *it = (op % 20 == 12)
+                                           ? roaring64_iterator_create(r1)
+                                           : roaring64_iterator_create_last(r1);
             uint64_t buf[256];
             for (int i = 0; i < 64 && it; i++) {
                 if (!roaring64_iterator_has_value(it)) break;
