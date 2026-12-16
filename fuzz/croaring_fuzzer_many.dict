@@ -1,0 +1,23 @@
+# Tokens for the croaring standard ("croaring") serialization format and the
+# portable/frozen formats. All multi-byte fields traceable to src/roaring.c /
+# src/roaring_array.c.
+# - 1-byte standard format tags (src/roaring.c CROARING_SERIALIZATION_*)
+"std_tag_array_u32=\x01"
+"std_tag_container=\x02"
+# - portable serial cookies (roaring_array.h: SERIAL_COOKIE=12347,
+#   SERIAL_COOKIE_NO_RUNCONTAINER=12346), upper 16 bits carry size-1
+"p32_cookie_no_run=\xee\x30\x00\x00"
+"p32_cookie_run_1=\x3f\x30\x00\x00"
+"p32_cookie_run_2=\x40\x30\x01\x00"
+"p32_cookie_run_5=\x43\x30\x04\x00"
+# - frozen standard-format cookie (FROZEN_COOKIE=13766, size in upper bits)
+"frozen_cookie=\xc6\x35\x00\x00"
+"frozen_cookie_one_container=\xc6\xb5\x00\x00"
+# - cardinality-1 field: 4095 -> array container, 4096 -> bitset container
+"p32_card_array_max=\xff\x0f"
+"p32_card_bitset_min=\x00\x10"
+# - run container flag byte
+"p32_run_flag_byte=\xff"
+# - common container keys
+"p32_key_0=\x00\x00"
+"p32_key_max=\xff\xff"
