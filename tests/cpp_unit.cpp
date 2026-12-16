@@ -1696,6 +1696,52 @@ DEFINE_TEST(test_cpp_frozen) {
         assert_true(b == r1);
     }
 
+    // copy assignment into a frozen view
+    {
+        Roaring frozen = Roaring::frozenView(buf, num_bytes);
+        Roaring other;
+        other.add(1);
+        other.add(42);
+        frozen = other;
+        assert_true(frozen == other);
+        frozen.add(99);
+        assert_true(frozen.contains(99));
+        const Roaring again = Roaring::frozenView(buf, num_bytes);
+        assert_true(again == r1);
+    }
+    // move assignment into a frozen view
+    {
+        Roaring frozen = Roaring::frozenView(buf, num_bytes);
+        Roaring other;
+        other.add(7);
+        frozen = std::move(other);
+        assert_true(frozen.contains(7));
+        assert_true(other.isEmpty());
+        const Roaring again = Roaring::frozenView(buf, num_bytes);
+        assert_true(again == r1);
+    }
+    // self-assignment of a frozen view
+    {
+        Roaring frozen = Roaring::frozenView(buf, num_bytes);
+        Roaring &alias = frozen;
+        frozen = alias;
+        assert_true(frozen == r1);
+        frozen = std::move(alias);
+        assert_true(frozen == r1);
+        const Roaring again = Roaring::frozenView(buf, num_bytes);
+        assert_true(again == r1);
+    }
+    // clear a frozen view
+    {
+        Roaring frozen = Roaring::frozenView(buf, num_bytes);
+        frozen.clear();
+        assert_true(frozen.isEmpty());
+        frozen.add(5);
+        assert_true(frozen.contains(5));
+        const Roaring again = Roaring::frozenView(buf, num_bytes);
+        assert_true(again == r1);
+    }
+
     roaring_aligned_free(buf);
 }
 
