@@ -999,10 +999,12 @@ static inline bool containerptr_roaring64_bitmap_remove(roaring64_bitmap_t *r,
     }
     if (!container_nonzero_cardinality(container2, typecode2)) {
         container_free(container2, typecode2);
-        bool erased = art_erase(&r->art, high48, (art_val_t *)leaf);
+        // art_erase writes through this pointer after freeing the node.
+        leaf_t erased_leaf = 0;
+        bool erased = art_erase(&r->art, high48, (art_val_t *)&erased_leaf);
         assert(erased);
         (void)erased;
-        remove_container(r, *leaf);
+        remove_container(r, erased_leaf);
         return true;
     }
     return false;
@@ -1106,10 +1108,11 @@ static inline void remove_range_closed_at(roaring64_bitmap_t *r, art_t *art,
         if (container2 != NULL) {
             replace_container(r, leaf, container2, typecode2);
         } else {
-            bool erased = art_erase(art, high48, NULL);
+            leaf_t erased_leaf = 0;
+            bool erased = art_erase(art, high48, (art_val_t *)&erased_leaf);
             assert(erased);
             (void)erased;
-            remove_container(r, *leaf);
+            remove_container(r, erased_leaf);
         }
     }
 }
@@ -1691,8 +1694,9 @@ void roaring64_bitmap_and_inplace(roaring64_bitmap_t *r1,
                 }
                 if (!container_nonzero_cardinality(container2, typecode2)) {
                     container_free(container2, typecode2);
-                    art_iterator_erase(&it1, NULL);
-                    remove_container(r1, *leaf1);
+                    leaf_t erased_leaf = 0;
+                    art_iterator_erase(&it1, (art_val_t *)&erased_leaf);
+                    remove_container(r1, erased_leaf);
                 } else {
                     if (container2 != container) {
                         replace_container(r1, leaf1, container2, typecode2);
@@ -2002,10 +2006,12 @@ void roaring64_bitmap_xor_inplace(roaring64_bitmap_t *r1,
 
                 if (!container_nonzero_cardinality(container2, typecode2)) {
                     container_free(container2, typecode2);
-                    bool erased = art_iterator_erase(&it1, NULL);
+                    leaf_t erased_leaf = 0;
+                    bool erased =
+                        art_iterator_erase(&it1, (art_val_t *)&erased_leaf);
                     assert(erased);
                     (void)erased;
-                    remove_container(r1, *leaf1);
+                    remove_container(r1, erased_leaf);
                 } else {
                     if (container2 != container1) {
                         replace_container(r1, leaf1, container2, typecode2);
@@ -2129,10 +2135,12 @@ void roaring64_bitmap_andnot_inplace(roaring64_bitmap_t *r1,
 
                 if (!container_nonzero_cardinality(container2, typecode2)) {
                     container_free(container2, typecode2);
-                    bool erased = art_iterator_erase(&it1, NULL);
+                    leaf_t erased_leaf = 0;
+                    bool erased =
+                        art_iterator_erase(&it1, (art_val_t *)&erased_leaf);
                     assert(erased);
                     (void)erased;
-                    remove_container(r1, *leaf1);
+                    remove_container(r1, erased_leaf);
                 } else {
                     if (container2 != container1) {
                         replace_container(r1, leaf1, container2, typecode2);
@@ -2216,11 +2224,12 @@ static void roaring64_flip_leaf_inplace(roaring64_bitmap_t *r, uint8_t high48[],
     if (container_nonzero_cardinality(container2, typecode2)) {
         replace_container(r, leaf, container2, typecode2);
     } else {
-        bool erased = art_erase(&r->art, high48, NULL);
+        leaf_t erased_leaf = 0;
+        bool erased = art_erase(&r->art, high48, (art_val_t *)&erased_leaf);
         assert(erased);
         (void)erased;
         container_free(container2, typecode2);
-        remove_container(r, *leaf);
+        remove_container(r, erased_leaf);
     }
 }
 

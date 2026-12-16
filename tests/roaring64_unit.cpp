@@ -1007,6 +1007,69 @@ DEFINE_TEST(test_remove_bulk) {
     roaring64_bitmap_free(r);
 }
 
+// The last value in a container erases its ART leaf. That leaf's value is
+// copied to the stack before the node is freed.
+DEFINE_TEST(test_remove_last_value_in_container) {
+    const uint64_t keys[] = {0, 1ull << 16, 1ull << 32, 1ull << 48};
+    roaring64_bitmap_t* r = roaring64_bitmap_create();
+    for (uint64_t key : keys) {
+        roaring64_bitmap_add(r, key);
+    }
+
+    roaring64_bitmap_remove(r, keys[0]);
+    assert_false(roaring64_bitmap_contains(r, keys[0]));
+    assert_r64_valid(r);
+
+    assert_true(roaring64_bitmap_remove_checked(r, keys[1]));
+    assert_false(roaring64_bitmap_remove_checked(r, keys[1]));
+    assert_r64_valid(r);
+
+    roaring64_bulk_context_t context{};
+    roaring64_bitmap_remove_bulk(r, &context, keys[2]);
+    assert_r64_valid(r);
+
+    roaring64_bitmap_remove_range_closed(r, keys[3], keys[3]);
+    assert_true(roaring64_bitmap_is_empty(r));
+    assert_r64_valid(r);
+
+    roaring64_bitmap_add(r, 0);
+    roaring64_bitmap_flip_inplace(r, 0, 1);
+    assert_true(roaring64_bitmap_is_empty(r));
+    assert_r64_valid(r);
+
+    roaring64_bitmap_add(r, 5);
+    roaring64_bitmap_add(r, (1ull << 20) + 9);
+    assert_int_equal(roaring64_bitmap_get_cardinality(r), 2);
+    assert_true(roaring64_bitmap_contains(r, 5));
+    assert_true(roaring64_bitmap_contains(r, (1ull << 20) + 9));
+    assert_r64_valid(r);
+    roaring64_bitmap_free(r);
+
+    roaring64_bitmap_t* a = roaring64_bitmap_from(1);
+    roaring64_bitmap_t* b = roaring64_bitmap_from(2);
+    roaring64_bitmap_and_inplace(a, b);
+    assert_true(roaring64_bitmap_is_empty(a));
+    assert_r64_valid(a);
+    roaring64_bitmap_free(a);
+    roaring64_bitmap_free(b);
+
+    a = roaring64_bitmap_from(1, 2);
+    b = roaring64_bitmap_from(1, 2);
+    roaring64_bitmap_xor_inplace(a, b);
+    assert_true(roaring64_bitmap_is_empty(a));
+    assert_r64_valid(a);
+    roaring64_bitmap_free(a);
+    roaring64_bitmap_free(b);
+
+    a = roaring64_bitmap_from(1);
+    b = roaring64_bitmap_from(1, 1ull << 16);
+    roaring64_bitmap_andnot_inplace(a, b);
+    assert_true(roaring64_bitmap_is_empty(a));
+    assert_r64_valid(a);
+    roaring64_bitmap_free(a);
+    roaring64_bitmap_free(b);
+}
+
 DEFINE_TEST(test_remove_many) {
     {
         // Remove all values until empty, across multiple containers.
@@ -4386,6 +4449,7 @@ int main() {
         cmocka_unit_test(test_remove),
         cmocka_unit_test(test_remove_checked),
         cmocka_unit_test(test_remove_bulk),
+        cmocka_unit_test(test_remove_last_value_in_container),
         cmocka_unit_test(test_remove_many),
         cmocka_unit_test(test_remove_range_closed),
         cmocka_unit_test(test_get_cardinality),
