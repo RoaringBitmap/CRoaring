@@ -299,9 +299,10 @@ void array_container_intersection(const array_container_t *array1,
             min_card = minimum_int32(card_1, card_2);
     const int threshold = 64;  // subject to tuning
 #if CROARING_IS_X64
-    if (out->capacity < min_card) {
-        array_container_grow(out, min_card + sizeof(__m128i) / sizeof(uint16_t),
-                             false);
+    // intersect_vector16 stores eight lanes on a partial match.
+    const int32_t spare = (int32_t)(sizeof(__m128i) / sizeof(uint16_t));
+    if (out->capacity < min_card + spare) {
+        array_container_grow(out, min_card + spare, false);
     }
 #else
     if (out->capacity < min_card) {

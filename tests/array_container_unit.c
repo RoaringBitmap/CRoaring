@@ -137,6 +137,43 @@ DEFINE_TEST(and_or_test) {
     array_container_free(TMP);
 }
 
+// One 8-value array matches across two blocks of the other. The second
+// AVX2 store starts at index 7 and writes eight lanes. An output sized to
+// the smaller cardinality must not write past that allocation.
+DEFINE_TEST(intersection_exact_capacity_test) {
+    const uint16_t small_vals[] = {0, 1, 2, 3, 4, 5, 6, 100};
+    const uint16_t large_vals[] = {0, 1, 2,  3,  4,  5,  6,  7,
+                                   8, 9, 10, 11, 12, 13, 14, 100};
+    array_container_t* small = array_container_create_given_capacity(8);
+    array_container_t* large = array_container_create_given_capacity(16);
+    assert_non_null(small);
+    assert_non_null(large);
+    for (size_t i = 0; i < 8; i++) {
+        array_container_add(small, small_vals[i]);
+    }
+    for (size_t i = 0; i < 16; i++) {
+        array_container_add(large, large_vals[i]);
+    }
+
+    for (int order = 0; order < 2; order++) {
+        array_container_t* left = order == 0 ? small : large;
+        array_container_t* right = order == 0 ? large : small;
+        for (int32_t cap = 8; cap <= 14; cap++) {
+            array_container_t* out = array_container_create_given_capacity(cap);
+            assert_non_null(out);
+            array_container_intersection(left, right, out);
+            assert_int_equal(out->cardinality, 8);
+            for (int i = 0; i < 8; i++) {
+                assert_int_equal(out->array[i], small_vals[i]);
+            }
+            array_container_free(out);
+        }
+    }
+
+    array_container_free(small);
+    array_container_free(large);
+}
+
 DEFINE_TEST(to_uint32_array_test) {
     for (size_t offset = 1; offset < 128; offset *= 2) {
         array_container_t* B = array_container_create();
@@ -569,6 +606,7 @@ int main() {
         cmocka_unit_test(printf_test),
         cmocka_unit_test(add_contains_test),
         cmocka_unit_test(and_or_test),
+        cmocka_unit_test(intersection_exact_capacity_test),
         cmocka_unit_test(to_uint32_array_test),
         cmocka_unit_test(to_uint32_array_small_test),
         cmocka_unit_test(select_test),
