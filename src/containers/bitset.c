@@ -1059,6 +1059,52 @@ int bitset_container_number_of_runs(const bitset_container_t *bc) {
     return bitset_container_number_of_runs_up_to(bc, INT32_MAX);
 }
 
+#if defined(CROARING_USENEON) && defined(CROARING_IS_ARM64)
+// Number of run starts in each byte of v, given the words p that precede each
+// of its words. The shift right and insert puts the top bit of the preceding
+// word below v << 1.
+static inline uint8x16_t neon_count_run_starts(uint64x2_t v, uint64x2_t p) {
+    uint64x2_t shifted = vsriq_n_u64(vshlq_n_u64(v, 1), p, 63);
+    return vcntq_u8(vreinterpretq_u8_u64(vbicq_u64(v, shifted)));
+}
+
+// Counts run starts: set bits whose preceding bit (possibly the top bit of
+// the previous word) is clear. Blocks of 8 empty words are skipped, which is a
+// win on clustered bitsets. The test uses general-purpose registers: with a
+// NEON test (vmaxvq), GCC 15 does not skip the work. The limit is checked every
+// 64 words.
+static int32_t neon_bitset_container_number_of_runs_up_to(
+    const bitset_container_t *bc, int32_t limit) {
+    const uint64_t *words = bc->words;
+    int32_t num_runs = 0;
+    uint64x2_t prev = vdupq_n_u64(0);  // its high lane is the previous word
+    for (int i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; i += 64) {
+        // each block adds at most 32 to a lane
+        uint16x8_t counts = vdupq_n_u16(0);
+        for (int j = i; j < i + 64; j += 8) {
+            const uint64_t *b = words + j;
+            if ((b[0] | b[1] | b[2] | b[3] | b[4] | b[5] | b[6] | b[7]) == 0) {
+                prev = vdupq_n_u64(0);
+                continue;
+            }
+            uint64x2_t v0 = vld1q_u64(b);
+            uint64x2_t v1 = vld1q_u64(b + 2);
+            uint64x2_t v2 = vld1q_u64(b + 4);
+            uint64x2_t v3 = vld1q_u64(b + 6);
+            uint8x16_t c0 = neon_count_run_starts(v0, vextq_u64(prev, v0, 1));
+            uint8x16_t c1 = neon_count_run_starts(v1, vextq_u64(v0, v1, 1));
+            uint8x16_t c2 = neon_count_run_starts(v2, vextq_u64(v1, v2, 1));
+            uint8x16_t c3 = neon_count_run_starts(v3, vextq_u64(v2, v3, 1));
+            counts = vpadalq_u8(
+                counts, vaddq_u8(vaddq_u8(c0, c1), vaddq_u8(c2, c3)));
+            prev = v3;
+        }
+        num_runs += (int32_t)vaddlvq_u16(counts);
+        if (num_runs > limit) return num_runs;
+    }
+    return num_runs;
+}
+#else
 // Counts run starts: set bits whose preceding bit (possibly the top bit of
 // the previous word) is clear. Blocks of 8 empty words are skipped: OR-ing 8
 // words is cheaper than counting them and, unlike a per-word check, adds no
@@ -1084,6 +1130,7 @@ static int32_t scalar_bitset_container_number_of_runs_up_to(
     }
     return num_runs;
 }
+#endif  // CROARING_USENEON && CROARING_IS_ARM64
 
 #if CROARING_IS_X64
 // The SIMD versions below load the words preceding each vector by an
@@ -1201,7 +1248,11 @@ int32_t bitset_container_number_of_runs_up_to(const bitset_container_t *bc,
         return avx2_bitset_container_number_of_runs_up_to(bc, limit);
     }
 #endif  // CROARING_IS_X64
+#if defined(CROARING_USENEON) && defined(CROARING_IS_ARM64)
+    return neon_bitset_container_number_of_runs_up_to(bc, limit);
+#else
     return scalar_bitset_container_number_of_runs_up_to(bc, limit);
+#endif
 }
 
 

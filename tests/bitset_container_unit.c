@@ -425,6 +425,14 @@ DEFINE_TEST(number_of_runs_test) {
     B->cardinality = bitset_container_compute_cardinality(B);
     assert_int_equal(bitset_container_number_of_runs(B), 1);
 
+    // every other bit: the largest possible counts
+    const uint64_t alternating[] = {UINT64_C(0x5555555555555555),
+                                    UINT64_C(0xAAAAAAAAAAAAAAAA)};
+    for (size_t k = 0; k < 2; k++) {
+        for (int i = 0; i < 1024; i++) B->words[i] = alternating[k];
+        assert_int_equal(bitset_container_number_of_runs(B), 32768);
+    }
+
     uint64_t rng_state = 1;
     const int32_t limits[] = {0, 1, 100, 2048, 40000};
     for (int iter = 0; iter < 2000; iter++) {
