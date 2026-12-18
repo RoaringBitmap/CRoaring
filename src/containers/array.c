@@ -359,7 +359,7 @@ int array_container_intersection_cardinality(const array_container_t *array1,
     }
 }
 
-#if CROARING_IS_X64 && CROARING_ATOMIC_IMPL == CROARING_ATOMIC_IMPL_C
+#if CROARING_IS_X64
 CROARING_TARGET_AVX2
 CROARING_ALLOW_UNALIGNED
 static bool array_container_intersect_vector16_nonempty(
@@ -399,13 +399,11 @@ bool array_container_intersect(const array_container_t *array1,
         return intersect_skewed_uint16_nonempty(array2->array, card_2,
                                                 array1->array, card_1);
     } else {
-#if CROARING_IS_X64 && CROARING_ATOMIC_IMPL == CROARING_ATOMIC_IMPL_C
+#if CROARING_IS_X64
         if (card_1 >= 8 && card_2 >= 8) {
             // Keep an immediate hit on the scalar path, before the feature
             // gate.
             if (array1->array[0] == array2->array[0]) return true;
-            // croaring_hardware_support lazily caches its answer; use the
-            // runtime gate here only when that cache is atomic.
             if (croaring_hardware_support() & ROARING_SUPPORTS_AVX2) {
                 size_t i = 0, j = 0;
                 if (array_container_intersect_vector16_nonempty(
