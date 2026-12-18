@@ -1091,6 +1091,7 @@ static inline uint64_t _asm_bitset_set_list_withcard(uint64_t *words,
     if (!length) return card;
     // TODO: could unroll for performance, see bitset_set_list
     // bts is not available as an intrinsic in GCC
+    // "memory": these stores are the writes a caller later reads.
     __asm volatile(
         "1:\n"
         "movzwq (%[list]), %[pos]\n"
@@ -1104,7 +1105,9 @@ static inline uint64_t _asm_bitset_set_list_withcard(uint64_t *words,
         "jnz 1b"
         : [card] "+&r"(card), [list] "+&r"(list), [load] "=&r"(load),
           [pos] "=&r"(pos), [offset] "=&r"(offset)
-        : [end] "r"(end), [words] "r"(words), [shift] "r"(shift));
+        : [end] "r"(end), [words] "r"(words), [shift] "r"(shift)
+        :
+        /* clobbers */ "memory");
     return card;
 }
 
@@ -1116,6 +1119,7 @@ static inline void _asm_bitset_set_list(uint64_t *words, const uint16_t *list,
     uint64_t shift = 6;
     uint64_t offset;
     uint64_t load;
+    // "memory": these stores are the writes a caller later reads.
     for (; list + 3 < end; list += 4) {
         pos = list[0];
         __asm volatile(
@@ -1124,7 +1128,9 @@ static inline void _asm_bitset_set_list(uint64_t *words, const uint16_t *list,
             "bts %[pos], %[load]\n"
             "mov %[load], (%[words],%[offset],8)"
             : [load] "=&r"(load), [offset] "=&r"(offset)
-            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos));
+            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos)
+            :
+            /* clobbers */ "memory");
         pos = list[1];
         __asm volatile(
             "shrx %[shift], %[pos], %[offset]\n"
@@ -1132,7 +1138,9 @@ static inline void _asm_bitset_set_list(uint64_t *words, const uint16_t *list,
             "bts %[pos], %[load]\n"
             "mov %[load], (%[words],%[offset],8)"
             : [load] "=&r"(load), [offset] "=&r"(offset)
-            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos));
+            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos)
+            :
+            /* clobbers */ "memory");
         pos = list[2];
         __asm volatile(
             "shrx %[shift], %[pos], %[offset]\n"
@@ -1140,7 +1148,9 @@ static inline void _asm_bitset_set_list(uint64_t *words, const uint16_t *list,
             "bts %[pos], %[load]\n"
             "mov %[load], (%[words],%[offset],8)"
             : [load] "=&r"(load), [offset] "=&r"(offset)
-            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos));
+            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos)
+            :
+            /* clobbers */ "memory");
         pos = list[3];
         __asm volatile(
             "shrx %[shift], %[pos], %[offset]\n"
@@ -1148,7 +1158,9 @@ static inline void _asm_bitset_set_list(uint64_t *words, const uint16_t *list,
             "bts %[pos], %[load]\n"
             "mov %[load], (%[words],%[offset],8)"
             : [load] "=&r"(load), [offset] "=&r"(offset)
-            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos));
+            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos)
+            :
+            /* clobbers */ "memory");
     }
 
     while (list != end) {
@@ -1159,7 +1171,9 @@ static inline void _asm_bitset_set_list(uint64_t *words, const uint16_t *list,
             "bts %[pos], %[load]\n"
             "mov %[load], (%[words],%[offset],8)"
             : [load] "=&r"(load), [offset] "=&r"(offset)
-            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos));
+            : [words] "r"(words), [shift] "r"(shift), [pos] "r"(pos)
+            :
+            /* clobbers */ "memory");
         list++;
     }
 }
