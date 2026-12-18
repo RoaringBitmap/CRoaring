@@ -8658,6 +8658,90 @@ DEFINE_TEST(test_copy_on_write_clear_and_overwrite) {
     }
 }
 
+// contains_bulk caches the container. On a copy-on-write bitmap that cache
+// holds a shared wrapper, and add_bulk must not free it out from under a peer.
+static void add_bulk_after_contains(bool cow, int kind) {
+    roaring_bitmap_t *source = roaring_bitmap_create();
+    roaring_bitmap_set_copy_on_write(source, cow);
+    uint32_t probe;
+    uint32_t extra;
+    if (kind == 0) {
+        roaring_bitmap_add(source, 1);
+        roaring_bitmap_add(source, 2);
+        probe = 1;
+        extra = 3;
+    } else if (kind == 1) {
+        for (uint32_t v = 0; v < 4096; v++) {
+            roaring_bitmap_add(source, v);
+        }
+        probe = 0;
+        extra = 4096;  // array container becomes a bitset
+    } else {
+        roaring_bitmap_add_range_closed(source, 0, 1000);
+        roaring_bitmap_run_optimize(source);
+        probe = 0;
+        extra = 2000;
+    }
+    roaring_bitmap_t *peer = roaring_bitmap_copy(source);
+    roaring_bitmap_t *peer2 = roaring_bitmap_copy(source);
+    roaring_bulk_context_t context = {0, 0, 0, 0};
+    assert_true(roaring_bitmap_contains_bulk(source, &context, probe));
+    roaring_bitmap_add_bulk(source, &context, extra);
+    if (kind == 0) {
+        // the context now holds the owned container; a second insert must stick
+        roaring_bitmap_add_bulk(source, &context, 4);
+        roaring_bitmap_add_bulk(source, &context, 70000);
+    }
+    assert_true(roaring_bitmap_contains(source, probe));
+    assert_true(roaring_bitmap_contains(source, extra));
+    assert_false(roaring_bitmap_contains(peer, extra));
+    assert_false(roaring_bitmap_contains(peer2, extra));
+    assert_true(roaring_bitmap_contains(peer, probe));
+    if (kind == 0) {
+        assert_true(roaring_bitmap_contains(source, 4));
+        assert_true(roaring_bitmap_contains(source, 70000));
+        assert_false(roaring_bitmap_contains(peer, 4));
+        assert_false(roaring_bitmap_contains(peer, 70000));
+    }
+    assert_bitmap_validate(source);
+    assert_bitmap_validate(peer);
+    assert_bitmap_validate(peer2);
+    // Dropping one peer must leave the other holding the original values.
+    roaring_bitmap_free(peer2);
+    assert_true(roaring_bitmap_contains(peer, probe));
+    assert_false(roaring_bitmap_contains(peer, extra));
+    roaring_bitmap_free(source);
+    assert_true(roaring_bitmap_contains(peer, probe));
+    assert_false(roaring_bitmap_contains(peer, extra));
+    assert_bitmap_validate(peer);
+    roaring_bitmap_free(peer);
+}
+
+DEFINE_TEST(test_add_bulk_after_contains_bulk_copy_on_write) {
+    for (int kind = 0; kind < 3; kind++) {
+        add_bulk_after_contains(true, kind);
+        add_bulk_after_contains(false, kind);
+    }
+}
+
+// The last copy still stores a shared wrapper. add_bulk must free it once.
+DEFINE_TEST(test_add_bulk_after_contains_on_unique_shared) {
+    roaring_bitmap_t *source = roaring_bitmap_create();
+    roaring_bitmap_set_copy_on_write(source, true);
+    roaring_bitmap_add(source, 10);
+    roaring_bitmap_t *gone = roaring_bitmap_copy(source);
+    roaring_bitmap_free(gone);
+    roaring_bulk_context_t context = {0, 0, 0, 0};
+    assert_true(roaring_bitmap_contains_bulk(source, &context, 10));
+    roaring_bitmap_add_bulk(source, &context, 11);
+    roaring_bitmap_add_bulk(source, &context, 12);
+    assert_true(roaring_bitmap_contains(source, 10));
+    assert_true(roaring_bitmap_contains(source, 11));
+    assert_true(roaring_bitmap_contains(source, 12));
+    assert_bitmap_validate(source);
+    roaring_bitmap_free(source);
+}
+
 /* ---- statistics ---- */
 
 // Go TestStats, Java BitmapAnalyserTest
@@ -9044,6 +9128,8 @@ int main() {
         cmocka_unit_test(test_read_ranges_multi_container_merges),
         cmocka_unit_test(test_copy_on_write_writes_after_index_shift),
         cmocka_unit_test(test_copy_on_write_clear_and_overwrite),
+        cmocka_unit_test(test_add_bulk_after_contains_bulk_copy_on_write),
+        cmocka_unit_test(test_add_bulk_after_contains_on_unique_shared),
         cmocka_unit_test(test_stats_per_container_type),
         cmocka_unit_test(test_run_container_too_many_runs_add),
         cmocka_unit_test(test_run_container_too_many_runs_remove),

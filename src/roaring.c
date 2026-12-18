@@ -117,6 +117,16 @@ static inline void add_bulk_impl(roaring_bitmap_t *r,
         // no need to seek the container, it is at hand
         // because we already have the container at hand, we can do the
         // insertion directly, bypassing the roaring_bitmap_add call
+        //
+        // contains_bulk caches a shared wrapper. container_add releases that
+        // wrapper, so unshare it first and keep the container this bitmap owns.
+        if (context->typecode == SHARED_CONTAINER_TYPE) {
+            ra_unshare_container_at_index(&r->high_low_container,
+                                          (uint16_t)context->idx);
+            context->container = ra_get_container_at_index(
+                &r->high_low_container, (uint16_t)context->idx,
+                &context->typecode);
+        }
         uint8_t new_typecode;
         container_t *container2 = container_add(
             context->container, val & 0xFFFF, context->typecode, &new_typecode);
