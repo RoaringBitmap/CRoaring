@@ -12,6 +12,8 @@
 
 #include "test_memory_hook.h"
 
+using namespace roaring::internal;
+
 // We are mostly running this test to check for data races using thread
 // sanitizer.
 void run(roaring_bitmap_t **rarray) {

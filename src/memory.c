@@ -33,12 +33,12 @@ static void roaring_bitmap_aligned_free(void* memblock) {
 }
 
 static roaring_memory_t global_memory_hook = {
-    .malloc = malloc,
-    .realloc = realloc,
-    .calloc = calloc,
-    .free = free,
-    .aligned_malloc = roaring_bitmap_aligned_malloc,
-    .aligned_free = roaring_bitmap_aligned_free,
+    malloc,
+    realloc,
+    calloc,
+    free,
+    roaring_bitmap_aligned_malloc,
+    roaring_bitmap_aligned_free,
 };
 
 void roaring_init_memory_hook(roaring_memory_t memory_hook) {
