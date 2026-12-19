@@ -363,9 +363,10 @@ int array_container_intersection_cardinality(const array_container_t *array1,
 #if CROARING_IS_X64
 // Compares blocks of eight values and sets *index1 and *index2 to the first
 // values not yet compared.
-// The arrays must not both contain 65535. We add 1 to the values because
-// pcmpistr treats a zero as the end of the block: only 65535 becomes zero, and
-// it can only be the last value of an array, so it hides no other value.
+// We add 1 to the values because pcmpistr treats a zero as the end of the
+// block: only 65535 becomes zero, and it can only be the last value of an
+// array, so it hides no other value. If it is in both arrays, the maxima are
+// equal.
 CROARING_TARGET_AVX2
 CROARING_ALLOW_UNALIGNED
 static bool array_container_intersect_vector16_nonempty(
@@ -385,8 +386,12 @@ static bool array_container_intersect_vector16_nonempty(
 
         const uint16_t max1 = array1[i + lanes - 1];
         const uint16_t max2 = array2[j + lanes - 1];
-        if (max1 <= max2) i += lanes;
-        if (max2 <= max1) j += lanes;
+        if (max1 == max2) return true;
+        if (max1 < max2) {
+            i += lanes;
+        } else {
+            j += lanes;
+        }
     }
     *index1 = i;
     *index2 = j;
@@ -412,11 +417,6 @@ bool array_container_intersect(const array_container_t *array1,
             // Keep an immediate hit on the scalar path, before the feature
             // gate.
             if (array1->array[0] == array2->array[0]) return true;
-            // The vectorized function requires that 65535 is not in both
-            // arrays.
-            if (array1->array[card_1 - 1] == array2->array[card_2 - 1]) {
-                return true;
-            }
             if (croaring_hardware_support() & ROARING_SUPPORTS_AVX2) {
                 size_t i = 0, j = 0;
                 if (array_container_intersect_vector16_nonempty(
