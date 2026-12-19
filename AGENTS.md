@@ -21,3 +21,20 @@ Relevant documentation locations:
 The robust deserialization tests in `tests/robust_deserialization_unit.c` and fuzzing harnesses exist precisely to ensure the safe deserializers and the validators behave correctly under adversarial input. A report that treats "deserializing attacker-controlled bytes and then using the result without validation" as a bug in the deserializer is a misunderstanding of the stated API contract.
 
 When triaging such reports, point to the validation requirement in the function documentation and close as "not a bug / user error / documented behavior."
+
+## Releases: Check for Performance Regressions
+
+Before a release, run all the benchmarks: every program in `microbenchmarks/` (`-D ENABLE_ROARING_MICROBENCHMARKS=ON`) and `roaring_benchmark` in `benchmarks/`. Use Release builds and a separate build directory for each configuration. Test on x64 and, if possible, on ARM.
+
+Use up-to-date compilers: the latest stable GCC and Clang, and at least one earlier major version of GCC that is still widely used. Make two comparisons:
+
+1. **Against the prior release:** build the prior release tag and the release candidate with the same compiler, and compare them.
+2. **Between compilers:** build the release candidate with each compiler, and compare them. Look for large differences (e.g., 20% or more). A new compiler can make unchanged code much slower, and comparing releases built with one compiler does not show it.
+
+To get reliable results:
+
+- Run on a quiet machine, pin the process to a core, and alternate between the builds over several runs.
+- Rerun any apparent regression to confirm it before reporting it.
+- Check which compiler was really used (e.g., `readelf -p .comment` on Linux).
+
+Report confirmed regressions to the maintainers before the release, with the benchmark name, the timings, the processor and the exact compiler versions. Do not change or remove a benchmark to hide a regression.
