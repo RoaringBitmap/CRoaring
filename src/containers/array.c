@@ -361,22 +361,25 @@ int array_container_intersection_cardinality(const array_container_t *array1,
 }
 
 #if CROARING_IS_X64
-// Compares blocks of eight values, starting at *index1 and *index2, which are
-// updated to the first values not yet compared.
-// The values from these positions must be nonzero: pcmpistr treats a zero as
-// the end of the block.
+// Compares blocks of eight values and sets *index1 and *index2 to the first
+// values not yet compared.
+// The arrays must not both contain 65535. We add 1 to the values because
+// pcmpistr treats a zero as the end of the block: only 65535 becomes zero, and
+// it can only be the last value of an array, so it hides no other value.
 CROARING_TARGET_AVX2
 CROARING_ALLOW_UNALIGNED
 static bool array_container_intersect_vector16_nonempty(
     const uint16_t *array1, size_t size1, const uint16_t *array2, size_t size2,
     size_t *index1, size_t *index2) {
-    size_t i = *index1, j = *index2;
+    size_t i = 0, j = 0;
+    const __m128i one = _mm_set1_epi16(1);
     const size_t lanes = sizeof(__m128i) / sizeof(uint16_t);
     while (i + lanes <= size1 && j + lanes <= size2) {
         const __m128i a = _mm_loadu_si128((const __m128i *)(array1 + i));
         const __m128i b = _mm_loadu_si128((const __m128i *)(array2 + j));
         // The carry flag is set when there is at least one match.
-        if (_mm_cmpistrc(b, a, _SIDD_UWORD_OPS | _SIDD_CMP_EQUAL_ANY)) {
+        if (_mm_cmpistrc(_mm_add_epi16(b, one), _mm_add_epi16(a, one),
+                         _SIDD_UWORD_OPS | _SIDD_CMP_EQUAL_ANY)) {
             return true;
         }
 
@@ -409,11 +412,13 @@ bool array_container_intersect(const array_container_t *array1,
             // Keep an immediate hit on the scalar path, before the feature
             // gate.
             if (array1->array[0] == array2->array[0]) return true;
+            // The vectorized function requires that 65535 is not in both
+            // arrays.
+            if (array1->array[card_1 - 1] == array2->array[card_2 - 1]) {
+                return true;
+            }
             if (croaring_hardware_support() & ROARING_SUPPORTS_AVX2) {
-                // Only the first value can be zero. The first values differ,
-                // so a zero has no match and we can skip it.
-                size_t i = array1->array[0] == 0 ? 1 : 0;
-                size_t j = array2->array[0] == 0 ? 1 : 0;
+                size_t i = 0, j = 0;
                 if (array_container_intersect_vector16_nonempty(
                         array1->array, card_1, array2->array, card_2, &i, &j))
                     return true;
