@@ -48,6 +48,39 @@ DEFINE_TEST(setandextract_uint16) {
     }
 }
 
+// Bits already stored in the buffer must survive, and new positions must be
+// visible to a later read. Duplicate positions count once.
+DEFINE_TEST(set_list_keeps_earlier_bits) {
+    const uint16_t list[] = {0, 1, 63, 64, 70, 200, 200, 1000, 4095};
+    const uint64_t n = sizeof(list) / sizeof(list[0]);
+    uint64_t words[1 << 10];
+
+    memset(words, 0, sizeof words);
+    words[0] = UINT64_C(1) << 5;
+    words[2] = UINT64_C(0xFF);
+    bitset_set_list(words, list, n);
+    assert_true((words[0] & (UINT64_C(1) << 5)) != 0);
+    assert_int_equal(words[2], UINT64_C(0xFF));
+    assert_true((words[0] & (UINT64_C(1) << 0)) != 0);
+    assert_true((words[0] & (UINT64_C(1) << 1)) != 0);
+    assert_true((words[0] & (UINT64_C(1) << 63)) != 0);
+    assert_true((words[1] & (UINT64_C(1) << 0)) != 0);
+    assert_true((words[1] & (UINT64_C(1) << 6)) != 0);
+    assert_true((words[3] & (UINT64_C(1) << 8)) != 0);
+    assert_true((words[15] & (UINT64_C(1) << 40)) != 0);
+    assert_true((words[63] & (UINT64_C(1) << 63)) != 0);
+
+    memset(words, 0, sizeof words);
+    uint64_t card = bitset_set_list_withcard(words, 0, list, n);
+    assert_int_equal(card, 8);
+    assert_true((words[0] & UINT64_C(1)) != 0);
+    assert_true((words[63] & (UINT64_C(1) << 63)) != 0);
+    const uint16_t extra[] = {0, 2};
+    card = bitset_set_list_withcard(words, card, extra, 2);
+    assert_int_equal(card, 9);
+    assert_true((words[0] & (UINT64_C(1) << 2)) != 0);
+}
+
 #if CROARING_IS_X64
 // Low 16 bits set, output sized to those 16 values. The SSE loop used to
 // enter on 16 free slots and then store eight lanes for each clear byte.
@@ -445,6 +478,7 @@ int main() {
 
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(setandextract_uint16),
+        cmocka_unit_test(set_list_keeps_earlier_bits),
 #if CROARING_IS_X64
         cmocka_unit_test(sse_uint16_extract_exact_capacity),
 #endif
