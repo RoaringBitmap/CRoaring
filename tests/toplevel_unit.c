@@ -4140,6 +4140,31 @@ DEFINE_TEST(test_intersect_array_container_pairs) {
     intersect_test_pair(left, 16, right, 16);
 }
 
+// A zero ends the block for pcmpistr: it must not hide the values after it.
+DEFINE_TEST(test_intersect_array_containers_with_zero) {
+    const size_t sizes[] = {8, 9, 15, 16, 17, 24, 25, 64};
+    uint32_t with_zero[64], without_zero[64];
+    for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); ++k) {
+        const size_t n = sizes[k];
+        for (size_t i = 0; i < n; ++i) with_zero[i] = (uint32_t)(4 * i);
+        // position n means that there is no common value
+        for (size_t common = 1; common <= n; ++common) {
+            for (size_t i = 0; i < n; ++i) {
+                without_zero[i] = (uint32_t)(4 * i + 2);
+            }
+            if (common < n) without_zero[common] = with_zero[common];
+            roaring_bitmap_t *bitmap1 = roaring_bitmap_of_ptr(n, with_zero);
+            roaring_bitmap_t *bitmap2 = roaring_bitmap_of_ptr(n, without_zero);
+            assert_true(roaring_bitmap_intersect(bitmap1, bitmap2) ==
+                        (common < n));
+            assert_true(roaring_bitmap_intersect(bitmap2, bitmap1) ==
+                        (common < n));
+            roaring_bitmap_free(bitmap1);
+            roaring_bitmap_free(bitmap2);
+        }
+    }
+}
+
 DEFINE_TEST(test_intersect_shared_cow_arrays) {
     roaring_bitmap_t *bitmap1 = roaring_bitmap_create();
     assert_non_null(bitmap1);
@@ -9101,6 +9126,7 @@ int main() {
         cmocka_unit_test(can_copy_empty_false),
         cmocka_unit_test(test_intersect_small_run_bitset),
         cmocka_unit_test(test_intersect_array_container_pairs),
+        cmocka_unit_test(test_intersect_array_containers_with_zero),
         cmocka_unit_test(test_intersect_shared_cow_arrays),
         cmocka_unit_test(is_really_empty),
         cmocka_unit_test(test_rank),
