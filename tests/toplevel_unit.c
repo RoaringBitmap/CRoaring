@@ -4140,6 +4140,50 @@ DEFINE_TEST(test_intersect_array_container_pairs) {
     intersect_test_pair(left, 16, right, 16);
 }
 
+static void intersect_test_expect(const uint32_t *values1, size_t size1,
+                                  const uint32_t *values2, size_t size2,
+                                  bool expected) {
+    roaring_bitmap_t *bitmap1 = roaring_bitmap_of_ptr(size1, values1);
+    roaring_bitmap_t *bitmap2 = roaring_bitmap_of_ptr(size2, values2);
+    assert_true(roaring_bitmap_intersect(bitmap1, bitmap2) == expected);
+    assert_true(roaring_bitmap_intersect(bitmap2, bitmap1) == expected);
+    roaring_bitmap_free(bitmap1);
+    roaring_bitmap_free(bitmap2);
+}
+
+// pcmpistr stops at a zero: the values 0 and 65535 must neither be missed nor
+// hide the other values.
+DEFINE_TEST(test_intersect_array_containers_with_extreme_values) {
+    const size_t sizes[] = {8, 9, 15, 16, 17, 24, 25, 64};
+    uint32_t low1[64], low2[64], high1[64], high2[64];
+    for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); ++k) {
+        const size_t n = sizes[k];
+        // position n means that there is no common value
+        for (size_t common = 0; common <= n; ++common) {
+            for (size_t i = 0; i < n; ++i) {
+                low1[i] = (uint32_t)(4 * i);  // contains 0
+                low2[i] = (uint32_t)(i == common ? 4 * i : 4 * i + 2);
+                high1[n - 1 - i] = 65535 - low1[i];  // contains 65535
+                high2[n - 1 - i] = 65535 - low2[i];
+            }
+            intersect_test_expect(low1, n, low2, n, common < n);
+            intersect_test_expect(high1, n, high2, n, common < n);
+        }
+        // 65535 in both arrays, with different sizes and first values
+        for (size_t m = 8; m < n; ++m) {
+            for (size_t i = 0; i < n; ++i) {
+                high1[i] = (uint32_t)(65535 - 4 * (n - 1 - i));
+            }
+            for (size_t i = 0; i < m; ++i) {
+                high2[i] = (uint32_t)(65533 - 4 * (m - 1 - i));
+            }
+            intersect_test_expect(high1, n, high2, m, false);
+            high2[m - 1] = 65535;
+            intersect_test_expect(high1, n, high2, m, true);
+        }
+    }
+}
+
 DEFINE_TEST(test_intersect_shared_cow_arrays) {
     roaring_bitmap_t *bitmap1 = roaring_bitmap_create();
     assert_non_null(bitmap1);
@@ -9101,6 +9145,7 @@ int main() {
         cmocka_unit_test(can_copy_empty_false),
         cmocka_unit_test(test_intersect_small_run_bitset),
         cmocka_unit_test(test_intersect_array_container_pairs),
+        cmocka_unit_test(test_intersect_array_containers_with_extreme_values),
         cmocka_unit_test(test_intersect_shared_cow_arrays),
         cmocka_unit_test(is_really_empty),
         cmocka_unit_test(test_rank),

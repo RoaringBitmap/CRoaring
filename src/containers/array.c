@@ -361,25 +361,37 @@ int array_container_intersection_cardinality(const array_container_t *array1,
 }
 
 #if CROARING_IS_X64
+// Compares blocks of eight values and sets *index1 and *index2 to the first
+// values not yet compared.
+// We add 1 to the values because pcmpistr treats a zero as the end of the
+// block: only 65535 becomes zero, and it can only be the last value of an
+// array, so it hides no other value. If it is in both arrays, the maxima are
+// equal.
 CROARING_TARGET_AVX2
 CROARING_ALLOW_UNALIGNED
 static bool array_container_intersect_vector16_nonempty(
     const uint16_t *array1, size_t size1, const uint16_t *array2, size_t size2,
     size_t *index1, size_t *index2) {
     size_t i = 0, j = 0;
+    const __m128i one = _mm_set1_epi16(1);
     const size_t lanes = sizeof(__m128i) / sizeof(uint16_t);
     while (i + lanes <= size1 && j + lanes <= size2) {
         const __m128i a = _mm_loadu_si128((const __m128i *)(array1 + i));
         const __m128i b = _mm_loadu_si128((const __m128i *)(array2 + j));
-        const __m128i matches = _mm_cmpestrm(
-            b, (int)lanes, a, (int)lanes,
-            _SIDD_UWORD_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_BIT_MASK);
-        if (_mm_extract_epi32(matches, 0) != 0) return true;
+        // The carry flag is set when there is at least one match.
+        if (_mm_cmpistrc(_mm_add_epi16(b, one), _mm_add_epi16(a, one),
+                         _SIDD_UWORD_OPS | _SIDD_CMP_EQUAL_ANY)) {
+            return true;
+        }
 
         const uint16_t max1 = array1[i + lanes - 1];
         const uint16_t max2 = array2[j + lanes - 1];
-        if (max1 <= max2) i += lanes;
-        if (max2 <= max1) j += lanes;
+        if (max1 == max2) return true;
+        if (max1 < max2) {
+            i += lanes;
+        } else {
+            j += lanes;
+        }
     }
     *index1 = i;
     *index2 = j;
