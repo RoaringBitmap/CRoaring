@@ -377,6 +377,22 @@ static const uint8_t shuffle_mask16[] = {
     0,    1,    2,    3,    4,    5,    6,    7,    8,    9,    10,   11,
     12,   13,   14,   15};
 
+CROARING_TARGET_AVX2
+/**
+ * Writes the values of v_a that are also in v_b to out and returns their
+ * number. Always stores eight values. Neither vector may contain a zero.
+ */
+static inline size_t intersect_block16(__m128i v_a, __m128i v_b,
+                                       uint16_t *out) {
+    const __m128i res_v = _mm_cmpistrm(
+        v_b, v_a, _SIDD_UWORD_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_BIT_MASK);
+    const int r = _mm_extract_epi32(res_v, 0);
+    const __m128i sm16 = _mm_loadu_si128((const __m128i *)shuffle_mask16 + r);
+    _mm_storeu_si128((__m128i *)out, _mm_shuffle_epi8(v_a, sm16));
+    return _mm_popcnt_u32(r);
+}
+CROARING_UNTARGET_AVX2
+
 /**
  * From Schlegel et al., Fast Sorted-Set Intersection using SIMD Instructions
  * Optimized by D. Lemire on May 3rd 2013
@@ -416,31 +432,39 @@ int32_t intersect_vector16(const uint16_t *A, size_t s_a, const uint16_t *B,
                 v_b = _mm_lddqu_si128((__m128i *)&B[i_b]);
             }
         }
-        if ((i_a < st_a) && (i_b < st_b))
+        // No zeros are left, so we can use the faster _mm_cmpistrm.
+        //
+        // On random data, the comparison between a_max and b_max is hard to
+        // predict. With a single loop, how often it is mispredicted depends on
+        // the address of the branch: on some Intel processors, moving the code
+        // by 16 bytes can make the function 1.7 times slower. We have one copy
+        // of the loop body for when A advanced last, and one for when B did, so
+        // that the branch predictor can always tell the two cases apart.
+        if ((i_a < st_a) && (i_b < st_b)) {
             while (true) {
-                const __m128i res_v = _mm_cmpistrm(
-                    v_b, v_a,
-                    _SIDD_UWORD_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_BIT_MASK);
-                const int r = _mm_extract_epi32(res_v, 0);
-                __m128i sm16 =
-                    _mm_loadu_si128((const __m128i *)shuffle_mask16 + r);
-                __m128i p = _mm_shuffle_epi8(v_a, sm16);
-                _mm_storeu_si128((__m128i *)&C[count], p);  // can overflow
-                count += _mm_popcnt_u32(r);
-                const uint16_t a_max = A[i_a + vectorlength - 1];
-                const uint16_t b_max = B[i_b + vectorlength - 1];
-                if (a_max <= b_max) {
-                    i_a += vectorlength;
-                    if (i_a == st_a) break;
-                    v_a = _mm_lddqu_si128((__m128i *)&A[i_a]);
-                }
-                if (b_max <= a_max) {
+                count += intersect_block16(v_a, v_b, &C[count]);
+                uint16_t a_max = A[i_a + vectorlength - 1];
+                uint16_t b_max = B[i_b + vectorlength - 1];
+                while (b_max < a_max) {
                     i_b += vectorlength;
-                    if (i_b == st_b) break;
+                    if (i_b == st_b) goto tail;
+                    v_b = _mm_lddqu_si128((__m128i *)&B[i_b]);
+                    count += intersect_block16(v_a, v_b, &C[count]);
+                    a_max = A[i_a + vectorlength - 1];
+                    b_max = B[i_b + vectorlength - 1];
+                }
+                i_a += vectorlength;
+                if (i_a == st_a) goto tail;
+                v_a = _mm_lddqu_si128((__m128i *)&A[i_a]);
+                if (a_max == b_max) {
+                    i_b += vectorlength;
+                    if (i_b == st_b) goto tail;
                     v_b = _mm_lddqu_si128((__m128i *)&B[i_b]);
                 }
             }
+        }
     }
+tail:
     // intersect the tail using scalar intersection
     while (i_a < s_a && i_b < s_b) {
         uint16_t a = A[i_a];
