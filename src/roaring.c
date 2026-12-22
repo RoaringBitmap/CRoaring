@@ -1899,8 +1899,13 @@ roaring_bitmap_t *roaring_bitmap_deserialize_safe(const void *buf,
         memcpy(&card, bufaschar + 1, sizeof(uint32_t));
         card = croaring_letoh32(card);
 
-        // Check the buffer is big enough to contain card uint32_t elements
-        if (maxbytes < 1 + sizeof(uint32_t) + card * sizeof(uint32_t)) {
+        // Check the buffer is big enough to contain card uint32_t elements.
+        // Compare without computing card * sizeof(uint32_t): that product can
+        // overflow size_t on 32-bit platforms (e.g. card = 0x40000000 makes
+        // card * 4 wrap to 0), which would let the check pass and the loop
+        // below read out of bounds. The preceding check guarantees
+        // maxbytes >= 1 + sizeof(uint32_t), so the subtraction cannot underflow.
+        if (card > (maxbytes - 1 - sizeof(uint32_t)) / sizeof(uint32_t)) {
             return NULL;
         }
 
