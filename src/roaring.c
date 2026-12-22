@@ -3462,9 +3462,16 @@ const roaring_bitmap_t *roaring_bitmap_frozen_view(const char *buf,
     int32_t num_bitset_containers = 0;
     int32_t num_run_containers = 0;
     int32_t num_array_containers = 0;
-    size_t bitset_zone_size = 0;
-    size_t run_zone_size = 0;
-    size_t array_zone_size = 0;
+    // The zone sizes are accumulated in 64-bit arithmetic so that the equality
+    // check below cannot be defeated by a size_t overflow on 32-bit platforms.
+    // The per-container addends (and their sum over at most 65536 containers)
+    // are attacker-controlled through `counts`; in size_t on a 32-bit build
+    // they can wrap to a small value that matches a legitimate `length`, pass
+    // validation, and leave the zone pointers short of the data they describe,
+    // producing an out-of-bounds read when the view is later queried.
+    uint64_t bitset_zone_size = 0;
+    uint64_t run_zone_size = 0;
+    uint64_t array_zone_size = 0;
     for (int32_t i = 0; i < num_containers; i++) {
         switch (typecodes[i]) {
             case BITSET_CONTAINER_TYPE:
@@ -3474,23 +3481,28 @@ const roaring_bitmap_t *roaring_bitmap_frozen_view(const char *buf,
                 break;
             case RUN_CONTAINER_TYPE:
                 num_run_containers++;
-                run_zone_size += counts[i] * sizeof(rle16_t);
+                run_zone_size += (uint64_t)counts[i] * sizeof(rle16_t);
                 break;
             case ARRAY_CONTAINER_TYPE:
                 num_array_containers++;
-                array_zone_size += (counts[i] + UINT32_C(1)) * sizeof(uint16_t);
+                array_zone_size +=
+                    ((uint64_t)counts[i] + UINT32_C(1)) * sizeof(uint16_t);
                 break;
             default:
                 return NULL;
         }
     }
-    if (length != bitset_zone_size + run_zone_size + array_zone_size +
-                      5 * num_containers + 4) {
+    if ((uint64_t)length != bitset_zone_size + run_zone_size +
+                                array_zone_size +
+                                (uint64_t)5 * num_containers + 4) {
         return NULL;
     }
+    // Validation above guarantees the total equals `length`, so each zone size
+    // fits in size_t and the pointer arithmetic below does not overflow.
     uint64_t *bitset_zone = (uint64_t *)(buf);
-    rle16_t *run_zone = (rle16_t *)(buf + bitset_zone_size);
-    uint16_t *array_zone = (uint16_t *)(buf + bitset_zone_size + run_zone_size);
+    rle16_t *run_zone = (rle16_t *)(buf + (size_t)bitset_zone_size);
+    uint16_t *array_zone =
+        (uint16_t *)(buf + (size_t)bitset_zone_size + (size_t)run_zone_size);
 
     size_t alloc_size = 0;
     alloc_size += sizeof(roaring_bitmap_t);
