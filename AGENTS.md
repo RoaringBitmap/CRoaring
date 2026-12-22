@@ -22,6 +22,28 @@ The robust deserialization tests in `tests/robust_deserialization_unit.c` and fu
 
 When triaging such reports, point to the validation requirement in the function documentation and close as "not a bug / user error / documented behavior."
 
+## Bug Reports and Fixes
+
+We only accept bug reports, and pull requests fixing bugs, that concern our
+public API as documented in our [README](README.md) and in the header files
+that it lists as our API: `roaring.h`, `roaring64.h`, `roaring.hh`,
+`roaring64map.hh` and `roaring64.hh`.
+
+Other functions are internal, even when they are visible in our headers.
+We do not accept reports about what happens when an internal function is called
+directly.
+
+Before you report or fix a bug, check that it can be reproduced through the
+documented API: look at the callers, as they may already exclude the problematic
+input. Include a short program that calls only documented functions and shows
+the wrong behavior. If you cannot write one, do not open an issue or a pull
+request.
+
+## Pull Requests
+
+Before submitting a pull request, a human being must have read and approved the
+code.
+
 ## Releases: Check for Performance Regressions
 
 Before a release, run all the benchmarks: every program in `microbenchmarks/` (`-D ENABLE_ROARING_MICROBENCHMARKS=ON`) and `roaring_benchmark` in `benchmarks/`. Use Release builds and a separate build directory for each configuration. Test on x64 and, if possible, on ARM.
