@@ -2963,11 +2963,21 @@ static roaring64_bitmap_t *alloc_frozen_bitmap(
     return r;
 }
 
+// The per-container element counts come from the buffer independently of the
+// declared total zone sizes. Each view must stay within the end of its zone, or
+// a crafted buffer could make a container's view extend past the buffer while
+// still satisfying the single total-size check in roaring64_bitmap_frozen_view.
 static container_t *container_frozen_view_at(
     frozen_container_header_t *header, uint8_t typecode, uint32_t elem_count,
-    const uint64_t **bitsets, const uint16_t **arrays, const rle16_t **runs) {
+    const uint64_t **bitsets, const uint64_t *bitsets_end,
+    const uint16_t **arrays, const uint16_t *arrays_end, const rle16_t **runs,
+    const rle16_t *runs_end) {
     switch (typecode) {
         case BITSET_CONTAINER_TYPE: {
+            if ((size_t)(bitsets_end - *bitsets) <
+                BITSET_CONTAINER_SIZE_IN_WORDS) {
+                return NULL;
+            }
             bitset_container_t *c = &header->bitset;
             c->cardinality = elem_count;
             c->words = (uint64_t *)*bitsets;
@@ -2975,6 +2985,9 @@ static container_t *container_frozen_view_at(
             return (container_t *)c;
         }
         case ARRAY_CONTAINER_TYPE: {
+            if ((size_t)(arrays_end - *arrays) < elem_count) {
+                return NULL;
+            }
             array_container_t *c = &header->array;
             c->cardinality = elem_count;
             c->capacity = elem_count;
@@ -2983,6 +2996,9 @@ static container_t *container_frozen_view_at(
             return (container_t *)c;
         }
         case RUN_CONTAINER_TYPE: {
+            if ((size_t)(runs_end - *runs) < elem_count) {
+                return NULL;
+            }
             run_container_t *c = &header->run;
             c->n_runs = elem_count;
             c->capacity = elem_count;
@@ -3085,6 +3101,15 @@ roaring64_bitmap_t *roaring64_bitmap_frozen_view(const char *buf,
     }
     maxbytes -= buf - before_containers;
 
+    // Ends of each container zone; a per-container view must not extend past
+    // the end of its zone (and thus past the buffer validated just above).
+    const uint64_t *bitsets_end =
+        bitsets + total_sizes[BITSET_CONTAINER_TYPE] / sizeof(uint64_t);
+    const rle16_t *runs_end =
+        runs + total_sizes[RUN_CONTAINER_TYPE] / sizeof(rle16_t);
+    const uint16_t *arrays_end =
+        arrays + total_sizes[ARRAY_CONTAINER_TYPE] / sizeof(uint16_t);
+
     // Deserialize in ART iteration order.
     art_iterator_t it = art_init_iterator(&r->art, /*first=*/true);
     for (size_t i = 0; it.value != NULL; ++i) {
@@ -3107,7 +3132,8 @@ roaring64_bitmap_t *roaring64_bitmap_frozen_view(const char *buf,
             return NULL;
         }
         container_t *c = container_frozen_view_at(
-            headers + index, typecode, elem_count, &bitsets, &arrays, &runs);
+            headers + index, typecode, elem_count, &bitsets, bitsets_end,
+            &arrays, arrays_end, &runs, runs_end);
         if (c == NULL) {
             roaring64_bitmap_free(r);
             return NULL;
