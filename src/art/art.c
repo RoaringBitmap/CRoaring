@@ -2440,6 +2440,137 @@ size_t art_serialize(const art_t *art, char *buf) {
     return buf - initial_buf;
 }
 
+// Validates the subtree rooted at `ref`, which was parsed from an untrusted
+// frozen buffer. `depth` is the number of key bytes consumed before this node.
+// `visited` has one byte per inner node slot (indexed by typecode then node
+// index) and is used to reject any node reached more than once, which keeps the
+// structure a tree (no shared children, no cycles). Returns false unless:
+//   - every reference's typecode and index land inside the parsed arenas,
+//   - each inner node's fan-out stays within its fixed child arrays, and
+//   - the key depth never exceeds ART_KEY_BYTES.
+// Together these guarantee that no later traversal can dereference outside an
+// arena, over-read a node's child arrays or prefix, loop forever, or overflow
+// the fixed-size iterator frame stack. Recursion depth is bounded by
+// ART_KEY_BYTES + 1.
+static bool art_frozen_validate_subtree(const art_t *art, art_ref_t ref,
+                                        int depth, uint8_t *const *visited) {
+    art_typecode_t typecode = art_ref_typecode(ref);
+    if (typecode < CROARING_ART_MIN_TYPE || typecode > CROARING_ART_MAX_TYPE) {
+        return false;
+    }
+    uint64_t index = art_ref_index(ref);
+    if (index >= art->capacities[typecode]) {
+        return false;
+    }
+    if (typecode == CROARING_ART_LEAF_TYPE) {
+        // Leaves are terminal and carry no node references.
+        return true;
+    }
+    // Inner node: reject a second visit (shared child or cycle), then make sure
+    // its children leave the key within ART_KEY_BYTES. Bounding the depth also
+    // bounds prefix_size (so the prefix is read within bounds) and the number
+    // of nodes on any root-to-leaf path.
+    if (visited[typecode][index]) {
+        return false;
+    }
+    visited[typecode][index] = 1;
+    const art_inner_node_t *inner = (const art_inner_node_t *)art_deref(art, ref);
+    int child_depth = depth + (int)inner->prefix_size + 1;
+    if (child_depth > ART_KEY_BYTES) {
+        return false;
+    }
+    switch (typecode) {
+        case CROARING_ART_NODE4_TYPE: {
+            const art_node4_t *node = (const art_node4_t *)inner;
+            if (node->count > 4) {
+                return false;
+            }
+            for (uint8_t i = 0; i < node->count; ++i) {
+                if (!art_frozen_validate_subtree(art, node->children[i],
+                                                 child_depth, visited)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        case CROARING_ART_NODE16_TYPE: {
+            const art_node16_t *node = (const art_node16_t *)inner;
+            if (node->count > 16) {
+                return false;
+            }
+            for (uint8_t i = 0; i < node->count; ++i) {
+                if (!art_frozen_validate_subtree(art, node->children[i],
+                                                 child_depth, visited)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        case CROARING_ART_NODE48_TYPE: {
+            const art_node48_t *node = (const art_node48_t *)inner;
+            for (int i = 0; i < 256; ++i) {
+                uint8_t child_idx = node->keys[i];
+                if (child_idx == CROARING_ART_NODE48_EMPTY_VAL) {
+                    continue;
+                }
+                if (child_idx > CROARING_ART_NODE48_EMPTY_VAL) {
+                    return false;
+                }
+                if (!art_frozen_validate_subtree(art, node->children[child_idx],
+                                                 child_depth, visited)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        case CROARING_ART_NODE256_TYPE: {
+            const art_node256_t *node = (const art_node256_t *)inner;
+            for (int i = 0; i < 256; ++i) {
+                if (node->children[i] == CROARING_ART_NULL_REF) {
+                    continue;
+                }
+                if (!art_frozen_validate_subtree(art, node->children[i],
+                                                 child_depth, visited)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+// Validates a frozen ART parsed from an untrusted buffer. Allocates one byte
+// per inner node slot to detect shared nodes and cycles. Returns false on a
+// structural problem or an allocation failure.
+static bool art_frozen_validate(const art_t *art) {
+    if (art->root == CROARING_ART_NULL_REF) {
+        return true;
+    }
+    uint8_t *visited[CROARING_ART_MAX_TYPE + 1] = {0};
+    bool ok = true;
+    for (art_typecode_t t = CROARING_ART_NODE4_TYPE; t <= CROARING_ART_MAX_TYPE;
+         ++t) {
+        if (art->capacities[t] > 0) {
+            visited[t] = (uint8_t *)roaring_calloc((size_t)art->capacities[t],
+                                                   sizeof(uint8_t));
+            if (visited[t] == NULL) {
+                ok = false;
+                break;
+            }
+        }
+    }
+    if (ok) {
+        ok = art_frozen_validate_subtree(art, art->root, 0, visited);
+    }
+    for (art_typecode_t t = CROARING_ART_NODE4_TYPE; t <= CROARING_ART_MAX_TYPE;
+         ++t) {
+        roaring_free(visited[t]);
+    }
+    return ok;
+}
+
 size_t art_frozen_view(const char *buf, size_t maxbytes, art_t *art) {
     if (buf == NULL || art == NULL) {
         return 0;
@@ -2475,14 +2606,23 @@ size_t art_frozen_view(const char *buf, size_t maxbytes, art_t *art) {
     for (art_typecode_t t = CROARING_ART_MIN_TYPE; t <= CROARING_ART_MAX_TYPE;
          ++t) {
         if (art->capacities[t] > 0) {
-            size_t size = art->capacities[t] * ART_NODE_SIZES[t];
-            if (maxbytes < size) {
+            // Bound the count before multiplying so the size cannot overflow
+            // size_t and wrap to a small value that passes the buffer check
+            // while claiming far more nodes than the buffer holds.
+            if (art->capacities[t] > maxbytes / ART_NODE_SIZES[t]) {
                 return 0;
             }
+            size_t size = art->capacities[t] * ART_NODE_SIZES[t];
             art->nodes[t] = (char *)buf;
             buf += size;
             maxbytes -= size;
         }
+    }
+    // The root, references, node counts and prefixes all come from the buffer;
+    // validate the structure so that no later traversal reads or writes out of
+    // bounds.
+    if (!art_frozen_validate(art)) {
+        return 0;
     }
     return buf - initial_buf;
 }
