@@ -493,6 +493,8 @@ Below is an overview of the main functions provided by CRoaring in C, covering b
   Get the size of a serialized 32-bit bitmap (returns 0 if invalid).
 - `size_t roaring_bitmap_portable_or_inplace(roaring_bitmap_t *r, const char *buf, size_t maxbytes);`
   In-place union of a 32-bit bitmap with a serialized one, without creating a second bitmap. Safe with untrusted data: the content is validated, and the function returns 0 and leaves `r` unchanged if it is invalid. Otherwise, it returns the number of bytes read.
+- `size_t roaring_bitmap_portable_and_inplace(roaring_bitmap_t *r, const char *buf, size_t maxbytes);`
+  In-place intersection of a 32-bit bitmap with a serialized one, like `roaring_bitmap_portable_or_inplace`.
 - `size_t roaring64_bitmap_portable_deserialize_size(const char *buf, size_t maxbytes);`
   Get the size of a serialized 64-bit bitmap (returns 0 if invalid).
 

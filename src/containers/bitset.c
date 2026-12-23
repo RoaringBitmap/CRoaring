@@ -843,6 +843,7 @@ int bitset_container_##opname(const bitset_container_t *src_1,                \
     dst->cardinality = vgetq_lane_u64(n, 0) + vgetq_lane_u64(n, 1);           \
     return dst->cardinality;                                                  \
 }                                                                             \
+CROARING_ALLOW_UNALIGNED                                                      \
 int bitset_container_##opname##_nocard(const bitset_container_t *src_1,       \
                                        const bitset_container_t *src_2,       \
                                              bitset_container_t *dst) {       \
@@ -862,6 +863,7 @@ int bitset_container_##opname##_nocard(const bitset_container_t *src_1,       \
     dst->cardinality = BITSET_UNKNOWN_CARDINALITY;                            \
     return dst->cardinality;                                                  \
 }                                                                             \
+CROARING_ALLOW_UNALIGNED                                                      \
 int bitset_container_##opname##_justcard(const bitset_container_t *src_1,     \
                                          const bitset_container_t *src_2) {   \
     const uint64_t * __restrict__ words_1 = src_1->words;                     \
@@ -914,6 +916,7 @@ int bitset_container_##opname(const bitset_container_t *src_1,            \
     dst->cardinality = sum;                                               \
     return dst->cardinality;                                              \
 }                                                                         \
+CROARING_ALLOW_UNALIGNED                                                  \
 int bitset_container_##opname##_nocard(const bitset_container_t *src_1,   \
                                        const bitset_container_t *src_2,   \
                                        bitset_container_t *dst) {         \
@@ -926,6 +929,7 @@ int bitset_container_##opname##_nocard(const bitset_container_t *src_1,   \
     dst->cardinality = BITSET_UNKNOWN_CARDINALITY;                        \
     return dst->cardinality;                                              \
 }                                                                         \
+CROARING_ALLOW_UNALIGNED                                                  \
 int bitset_container_##opname##_justcard(const bitset_container_t *src_1, \
                               const bitset_container_t *src_2) {          \
     const uint64_t * __restrict__ words_1 = src_1->words;                 \

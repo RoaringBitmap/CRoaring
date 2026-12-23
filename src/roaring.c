@@ -3897,6 +3897,11 @@ size_t roaring_bitmap_portable_or_inplace(roaring_bitmap_t *r, const char *buf,
     return portable_inplace(r, buf, maxbytes, roaring_bitmap_or_inplace);
 }
 
+size_t roaring_bitmap_portable_and_inplace(roaring_bitmap_t *r, const char *buf,
+                                           size_t maxbytes) {
+    return portable_inplace(r, buf, maxbytes, roaring_bitmap_and_inplace);
+}
+
 void roaring_bitmap_word_range_to_bitset(const roaring_bitmap_t *r,
                                          uint32_t first_word, uint32_t n_words,
                                          uint64_t *words) {
