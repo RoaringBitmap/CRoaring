@@ -1207,6 +1207,7 @@ static inline uint64_t _asm_bitset_clear_list(uint64_t *words, uint64_t card,
     return card;
 }
 
+CROARING_ALLOW_UNALIGNED
 static inline uint64_t _scalar_bitset_clear_list(uint64_t *words, uint64_t card,
                                                  const uint16_t *list,
                                                  uint64_t length) {
@@ -1225,6 +1226,7 @@ static inline uint64_t _scalar_bitset_clear_list(uint64_t *words, uint64_t card,
     return card;
 }
 
+CROARING_ALLOW_UNALIGNED
 static inline uint64_t _scalar_bitset_set_list_withcard(uint64_t *words,
                                                         uint64_t card,
                                                         const uint16_t *list,
@@ -1244,6 +1246,7 @@ static inline uint64_t _scalar_bitset_set_list_withcard(uint64_t *words,
     return card;
 }
 
+CROARING_ALLOW_UNALIGNED
 static inline void _scalar_bitset_set_list(uint64_t *words,
                                            const uint16_t *list,
                                            uint64_t length) {
