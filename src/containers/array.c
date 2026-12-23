@@ -579,13 +579,15 @@ bool array_container_validate(const array_container_t *v, const char **reason) {
         *reason = "NULL array pointer";
         return false;
     }
-    uint16_t prev = v->array[0];
+    // No early exit, so that compilers can vectorize the loop.
+    const uint16_t *array = v->array;
+    uint16_t out_of_order = 0;
     for (int i = 1; i < v->cardinality; ++i) {
-        if (v->array[i] <= prev) {
-            *reason = "array elements not strictly increasing";
-            return false;
-        }
-        prev = v->array[i];
+        out_of_order |= (uint16_t)(array[i] <= array[i - 1]);
+    }
+    if (out_of_order) {
+        *reason = "array elements not strictly increasing";
+        return false;
     }
 
     return true;

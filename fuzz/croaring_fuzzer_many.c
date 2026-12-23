@@ -72,10 +72,46 @@ static roaring_bitmap_t *fold_dummy_xor(const roaring_bitmap_t *a,
     return r;
 }
 
+typedef struct {
+    size_t (*portable)(roaring_bitmap_t *, const char *, size_t);
+    void (*inplace)(roaring_bitmap_t *, const roaring_bitmap_t *);
+} portable_inplace_t;
+
+static const portable_inplace_t portable_inplace[] = {
+    {roaring_bitmap_portable_or_inplace, roaring_bitmap_or_inplace},
+};
+
+// Compare the in-place operations with a serialized bitmap with the ones with
+// a deserialized bitmap, for any input.
+static void check_portable_inplace(const roaring_bitmap_t *x, const char *buf,
+                                   size_t size) {
+    roaring_bitmap_t *y = roaring_bitmap_portable_deserialize_safe(buf, size);
+    if (y != NULL && !roaring_bitmap_internal_validate(y, NULL)) {
+        roaring_bitmap_free(y);
+        y = NULL;
+    }
+    const size_t n = sizeof(portable_inplace) / sizeof(portable_inplace[0]);
+    for (size_t i = 0; i < n; i++) {
+        roaring_bitmap_t *expected = roaring_bitmap_copy(x);
+        roaring_bitmap_t *actual = roaring_bitmap_copy(x);
+        if (y != NULL) portable_inplace[i].inplace(expected, y);
+        size_t read = portable_inplace[i].portable(actual, buf, size);
+        size_t expected_read =
+            y == NULL ? 0 : roaring_bitmap_portable_deserialize_size(buf, size);
+        if (read != expected_read) abort();
+        if (!roaring_bitmap_internal_validate(actual, NULL)) abort();
+        eq_abort(actual, expected, "portable in-place operation");
+        roaring_bitmap_free(expected);
+        roaring_bitmap_free(actual);
+    }
+    roaring_bitmap_free(y);
+}
+
 // ---- main body ------------------------------------------------------------
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     reader_t r = {data, size, 0};
+    const size_t size_of_input = size;
     if (size < 8) return 0;
 
     // Build up to 8 bitmaps; bitmap 0 stays alive as a workhorse, the rest
@@ -321,6 +357,23 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             }
             roaring_bitmap_free(m);
         }
+    }
+
+    // ---- in-place operations with a serialized bitmap ----------------------
+    {
+        size_t size = roaring_bitmap_portable_size_in_bytes(bmps[1]);
+        char *buf = (char *)malloc(size);
+        if (buf) {
+            roaring_bitmap_portable_serialize(bmps[1], buf);
+            check_portable_inplace(bmps[0], buf, size);
+            // Corrupt a few bytes.
+            for (int i = 0; i < 4; i++) {
+                buf[rd_u32(&r) % size] ^= (char)rd_u8(&r);
+            }
+            check_portable_inplace(bmps[0], buf, size);
+            free(buf);
+        }
+        check_portable_inplace(bmps[0], (const char *)data, size_of_input);
     }
 
     for (unsigned b = 0; b < n_bmps; b++) roaring_bitmap_free(bmps[b]);

@@ -824,6 +824,27 @@ size_t roaring_bitmap_portable_deserialize_size(const char *buf,
                                                 size_t maxbytes);
 
 /**
+ * Inplace version of `roaring_bitmap_or` where the second bitmap is serialized
+ * in the portable format: it is used from the buffer, without creating a
+ * bitmap. It modifies r.
+ *
+ * Returns the number of bytes read (at most maxbytes). Returns 0 if the buffer
+ * does not contain a valid bitmap, or if a temporary allocation fails: r is
+ * then unchanged.
+ *
+ * Unlike with `roaring_bitmap_portable_deserialize_safe()`, there is no need to
+ * call `roaring_bitmap_internal_validate()` if the source is untrusted: the
+ * whole content is validated before r is modified. The accepted inputs are the
+ * ones for which `roaring_bitmap_portable_deserialize_safe()` followed by
+ * `roaring_bitmap_internal_validate()` succeeds.
+ *
+ * The buffer needs no particular alignment, it is not modified, and r does not
+ * refer to it after the call.
+ */
+size_t roaring_bitmap_portable_or_inplace(roaring_bitmap_t *r, const char *buf,
+                                          size_t maxbytes);
+
+/**
  * How many bytes are required to serialize this bitmap.
  *
  * This is meant to be compatible with the Java and Go versions:
