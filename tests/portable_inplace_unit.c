@@ -21,6 +21,8 @@ typedef struct {
 static const operation_t operations[] = {
     {"or", roaring_bitmap_portable_or_inplace, roaring_bitmap_or_inplace},
     {"and", roaring_bitmap_portable_and_inplace, roaring_bitmap_and_inplace},
+    {"andnot", roaring_bitmap_portable_andnot_inplace,
+     roaring_bitmap_andnot_inplace},
 };
 #define NUM_OPERATIONS (sizeof(operations) / sizeof(operations[0]))
 
