@@ -713,8 +713,8 @@ roaring64_bitmap_t *roaring64_bitmap_portable_deserialize_frozen(
 /**
  * In-place version of `roaring64_bitmap_or` where the second bitmap is
  * serialized in the portable format: it is used from the buffer, without
- * copying its content (on big-endian systems, a temporary bitmap is created). It
- * modifies `r`, which must not be a read-only view.
+ * copying its content (on big-endian systems, a temporary bitmap is created).
+ * It modifies `r`, which must not be a read-only view.
  *
  * Returns the number of bytes read (at most `maxbytes`). Returns 0 if the
  * buffer does not contain a valid bitmap: `r` is then unchanged.
