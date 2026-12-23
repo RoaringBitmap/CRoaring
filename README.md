@@ -507,6 +507,8 @@ Below is an overview of the main functions provided by CRoaring in C, covering b
   In-place intersection of a 64-bit bitmap with a serialized one, like `roaring64_bitmap_portable_or_inplace`.
 - `size_t roaring64_bitmap_portable_andnot_inplace(roaring64_bitmap_t *r, const char *buf, size_t maxbytes);`
   In-place difference between a 64-bit bitmap and a serialized one, like `roaring64_bitmap_portable_or_inplace`.
+- `size_t roaring64_bitmap_portable_xor_inplace(roaring64_bitmap_t *r, const char *buf, size_t maxbytes);`
+  In-place symmetric difference between a 64-bit bitmap and a serialized one, like `roaring64_bitmap_portable_or_inplace`.
 
 ## Validation
 - `bool roaring_bitmap_internal_validate(const roaring_bitmap_t *r, const char **reason);`
