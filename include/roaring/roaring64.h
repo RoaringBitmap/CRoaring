@@ -731,6 +731,15 @@ size_t roaring64_bitmap_portable_or_inplace(roaring64_bitmap_t *r,
                                             const char *buf, size_t maxbytes);
 
 /**
+ * In-place version of `roaring64_bitmap_and` where the second bitmap is
+ * serialized in the portable format. It modifies `r`. See
+ * `roaring64_bitmap_portable_or_inplace()`: the accepted inputs, the returned
+ * value and the guarantees are the same.
+ */
+size_t roaring64_bitmap_portable_and_inplace(roaring64_bitmap_t *r,
+                                             const char *buf, size_t maxbytes);
+
+/**
  * Returns the number of bytes required to serialize this bitmap in a "frozen"
  * format. This is not compatible with any other serialization formats.
  *
