@@ -6528,6 +6528,95 @@ DEFINE_TEST(convert_to_bitset) {
     roaring_bitmap_free(r1);
 }
 
+DEFINE_TEST(convert_from_bitset) {
+    // An empty bitset, without and with words.
+    bitset_t *bitset = bitset_create();
+    roaring_bitmap_t *r = roaring_bitmap_from_bitset(bitset);
+    assert_non_null(r);
+    assert_true(roaring_bitmap_is_empty(r));
+    roaring_bitmap_free(r);
+    assert_true(bitset_resize(bitset, 3000, true));
+    r = roaring_bitmap_from_bitset(bitset);
+    assert_non_null(r);
+    assert_true(roaring_bitmap_is_empty(r));
+    roaring_bitmap_free(r);
+    bitset_free(bitset);
+
+    // Chunk 0: array of 4096 values, chunk 1: bitset of 4097 values, chunk 2:
+    // empty, chunk 3: full, chunk 4: all but one value, chunk 5: incomplete.
+    roaring_bitmap_t *expected = roaring_bitmap_create();
+    for (uint32_t i = 0; i < 4096; i++) {
+        roaring_bitmap_add(expected, 16 * i + 15);
+    }
+    for (uint32_t i = 0; i < 4097; i++) {
+        roaring_bitmap_add(expected, 65536 + 15 * i);
+    }
+    roaring_bitmap_add_range(expected, 3 * 65536, 5 * 65536 - 1);
+    roaring_bitmap_add(expected, 5 * 65536);
+    roaring_bitmap_add(expected, 5 * 65536 + 1000);
+    bitset = bitset_create();
+    assert_true(roaring_bitmap_to_bitset(expected, bitset));
+    assert_true(bitset_size_in_words(bitset) % 1024 != 0);
+    r = roaring_bitmap_from_bitset(bitset);
+    assert_non_null(r);
+    const char *reason = NULL;
+    assert_true(roaring_bitmap_internal_validate(r, &reason));
+    assert_true(roaring_bitmap_equals(r, expected));
+    roaring_statistics_t stats;
+    roaring_bitmap_statistics(r, &stats);
+    assert_int_equal(stats.n_containers, 5);
+    assert_int_equal(stats.n_array_containers, 2);
+    assert_int_equal(stats.n_bitset_containers, 2);
+    assert_int_equal(stats.n_run_containers, 1);
+    // The bitmap does not refer to the memory of the bitset.
+    bitset_free(bitset);
+    assert_true(roaring_bitmap_equals(r, expected));
+    roaring_bitmap_free(r);
+    roaring_bitmap_free(expected);
+
+    // User-provided words, not aligned beyond the size of a word.
+    uint64_t *words = (uint64_t *)calloc(1025, sizeof(uint64_t));
+    assert_non_null(words);
+    words[1] = 5;                     // values 0 and 2
+    words[1024] = UINT64_C(1) << 63;  // value 65535
+    bitset_t view;
+    view.array = words + 1;
+    view.arraysize = 1024;
+    view.capacity = 1024;
+    r = roaring_bitmap_from_bitset(&view);
+    assert_non_null(r);
+    assert_int_equal(roaring_bitmap_get_cardinality(r), 3);
+    assert_true(roaring_bitmap_contains(r, 0));
+    assert_true(roaring_bitmap_contains(r, 2));
+    assert_true(roaring_bitmap_contains(r, 65535));
+    roaring_bitmap_free(r);
+    free(words);
+}
+
+DEFINE_TEST(convert_from_bitset_32bit_limit) {
+    // Needs 512 MiB of (mostly untouched) memory: skip if we cannot get it.
+    const size_t limit_in_words = (size_t)1 << 26;
+    uint64_t *words = (uint64_t *)calloc(limit_in_words + 2, sizeof(uint64_t));
+    if (words == NULL) {
+        return;
+    }
+    words[limit_in_words - 1] = UINT64_C(1) << 63;
+    bitset_t view;
+    view.array = words;
+    view.arraysize = limit_in_words + 2;
+    view.capacity = limit_in_words + 2;
+    // Trailing zeros beyond 2^32 are fine.
+    roaring_bitmap_t *r = roaring_bitmap_from_bitset(&view);
+    assert_non_null(r);
+    assert_int_equal(roaring_bitmap_get_cardinality(r), 1);
+    assert_true(roaring_bitmap_contains(r, UINT32_MAX));
+    roaring_bitmap_free(r);
+    // The value 2^32 does not fit.
+    words[limit_in_words] = 1;
+    assert_null(roaring_bitmap_from_bitset(&view));
+    free(words);
+}
+
 // simple execution test
 DEFINE_TEST(simple_roaring_bitmap_or_many) {
     roaring_bitmap_t *roaring_bitmaps[2];
@@ -9199,6 +9288,8 @@ int main() {
         cmocka_unit_test(robust_deserialization),
         cmocka_unit_test(issue457),
         cmocka_unit_test(convert_to_bitset),
+        cmocka_unit_test(convert_from_bitset),
+        cmocka_unit_test(convert_from_bitset_32bit_limit),
         cmocka_unit_test(issue440),
         cmocka_unit_test(issue436),
         cmocka_unit_test(issue433),
