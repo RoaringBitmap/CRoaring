@@ -5656,6 +5656,52 @@ DEFINE_TEST(test_remove_many) {
         sbs_free(sbs);
     }
 
+    // Descending keys, with a missing key between two containers we empty.
+    {
+        sbs_t *sbs = sbs_create();
+        const uint32_t k = 1u << 16;
+        sbs_add_value(sbs, 0);
+        sbs_add_value(sbs, k);
+        sbs_add_value(sbs, 2 * k);
+        sbs_add_value(sbs, 4 * k);
+        sbs_add_value(sbs, 4 * k + 1);
+        sbs_add_range(sbs, 5 * k, 5 * k + 5);
+        sbs_add_value(sbs, 6 * k);
+        uint32_t values[] = {5 * k + 4, 5 * k + 3, 5 * k + 2, 4 * k + 1,
+                             4 * k,     3 * k,     0};
+        sbs_remove_many(sbs, sizeof(values) / sizeof(values[0]), values);
+        assert_bitmap_validate(sbs->roaring);
+        sbs_compare(sbs);
+        sbs_free(sbs);
+    }
+
+    // Interleave a bitset, an array and a run. Keys 1 and 257 share
+    // their low byte. The bitset should shrink to exactly 4096 values.
+    {
+        enum { N = 256 };
+        sbs_t *sbs = sbs_create();
+        const uint32_t array = 1u << 16, run = 257u << 16;
+        for (uint32_t i = 0; i < 4096 + N; i++) sbs_add_value(sbs, 2 * i);
+        for (uint32_t i = 0; i < 4096; i++) sbs_add_value(sbs, array + 2 * i);
+        sbs_add_range(sbs, run, run + 1023);
+        uint32_t values[3 * N + 1], saved[3 * N + 1];
+        size_t n = 0;
+        for (uint32_t i = 0; i < N; i++) {
+            values[n++] = run + 2 * i;
+            values[n++] = array + N - 1 - i;
+            values[n++] = 2 * i;
+        }
+        values[n++] = 0;  // duplicate
+        memcpy(saved, values, sizeof(values));
+        sbs_remove_many(sbs, n, values);
+        assert_memory_equal(values, saved, sizeof(values));
+        assert_bitmap_validate(sbs->roaring);
+        sbs_compare(sbs);
+        sbs_remove_many(sbs, n, values);  // now all misses
+        sbs_compare(sbs);
+        sbs_free(sbs);
+    }
+
     // no-op checks
     {
         sbs_t *sbs = sbs_create();
