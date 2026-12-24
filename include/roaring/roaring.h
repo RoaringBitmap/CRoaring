@@ -830,9 +830,7 @@ size_t roaring_bitmap_portable_deserialize_size(const char *buf,
  * unaligned reads). It modifies r.
  *
  * Returns the number of bytes read (at most maxbytes). Returns 0 if the buffer
- * does not contain a valid bitmap, or if there is no memory to read it: r is
- * then unchanged. As with `roaring_bitmap_or_inplace()`, a failure to allocate
- * memory for the result is not reported.
+ * does not contain a valid bitmap: r is then unchanged.
  *
  * Unlike with `roaring_bitmap_portable_deserialize_safe()`, there is no need to
  * call `roaring_bitmap_internal_validate()` if the source is untrusted: the
