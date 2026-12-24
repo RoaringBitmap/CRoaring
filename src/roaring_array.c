@@ -387,11 +387,6 @@ void ra_remove_at_index_and_free(roaring_array_t *ra, int32_t i) {
     ra_remove_at_index(ra, i);
 }
 
-// used in inplace andNot only, to slide left the containers from
-// the mutated RoaringBitmap that are after the largest container of
-// the argument RoaringBitmap.  In use it should be followed by a call to
-// downsize.
-//
 void ra_copy_range(roaring_array_t *ra, uint32_t begin, uint32_t end,
                    uint32_t new_begin) {
     assert(begin <= end);

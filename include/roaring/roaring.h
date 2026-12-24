@@ -471,7 +471,9 @@ inline void roaring_bitmap_remove_range(roaring_bitmap_t *r, uint64_t min,
 }
 
 /**
- * Remove multiple values
+ * Remove the values in `vals`. Duplicates and missing values are ignored.
+ * Values may be in any order. Supplying them in ascending or descending
+ * order of their high 16 bits avoids a temporary allocation for grouping.
  */
 void roaring_bitmap_remove_many(roaring_bitmap_t *r, size_t n_args,
                                 const uint32_t *vals);

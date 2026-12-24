@@ -711,42 +711,240 @@ bool roaring_bitmap_remove_checked(roaring_bitmap_t *r, uint32_t val) {
     return result;
 }
 
+// Stable counting pass on one byte of the container key. The low 16 bits
+// need not be sorted to process a whole container at once.
+static void group_by_key_byte(const uint32_t *src, uint32_t *dst, size_t n,
+                              unsigned shift) {
+    size_t offsets[256] = {0};
+    for (size_t i = 0; i < n; ++i) {
+        offsets[(src[i] >> shift) & 0xff]++;
+    }
+    size_t start = 0;
+    for (int i = 0; i < 256; ++i) {
+        size_t count = offsets[i];
+        offsets[i] = start;
+        start += count;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        dst[offsets[(src[i] >> shift) & 0xff]++] = src[i];
+    }
+}
+
+static void remove_many_from_array(array_container_t *a, const uint32_t *vals,
+                                   size_t n) {
+    // Use the in-place difference for ordered values and sort only short
+    // groups. The temporary array has room for every distinct input.
+    if (n <= DEFAULT_MAX_SIZE) {
+        CROARING_INDETERMINATE uint16_t low[DEFAULT_MAX_SIZE];
+        array_container_t deletions;
+        deletions.array = low;
+        deletions.cardinality = 0;
+        deletions.capacity = DEFAULT_MAX_SIZE;
+        size_t i = 0;
+        for (; i < n; ++i) {
+            if (n > 64 && i > 0 && vals[i] < vals[i - 1]) break;
+            if (i == 0 || vals[i] != vals[i - 1]) {
+                array_container_add(&deletions, (uint16_t)vals[i]);
+            }
+        }
+        if (i == n) {
+            array_array_container_iandnot(a, &deletions);
+            return;
+        }
+    }
+
+    // A mask handles unordered values and duplicates in linear time.
+    uint64_t words[BITSET_CONTAINER_SIZE_IN_WORDS] = {0};
+    bitset_container_t mask;
+    mask.words = words;
+    mask.cardinality = 0;
+    for (size_t i = 0; i < n; ++i) {
+        bitset_container_set(&mask, (uint16_t)vals[i]);
+    }
+    // Avoid rewriting the whole array when no value is present.
+    if (array_bitset_container_intersect(a, &mask)) {
+        array_bitset_container_iandnot(a, &mask);
+    }
+}
+
+// Takes ownership of a writable container. Returns NULL if the group
+// emptied it, otherwise the caller owns the returned container.
+static container_t *remove_many_from_container(container_t *c, uint8_t *type,
+                                               const uint32_t *vals, size_t n) {
+    if (*type == ARRAY_CONTAINER_TYPE) {
+        array_container_t *a = CAST_array(c);
+        // A short batch of misses should not scan the whole array.
+        if (n > 1 && n <= (size_t)a->cardinality / 16) {
+            while (n && !array_container_contains(a, (uint16_t)*vals)) {
+                ++vals;
+                --n;
+            }
+            if (!n) return c;
+        }
+        if (n == 1) {
+            array_container_remove(a, (uint16_t)*vals);
+        } else {
+            remove_many_from_array(a, vals, n);
+        }
+        if (a->cardinality) return c;
+        array_container_free(a);
+        return NULL;
+    }
+
+    const bool was_run = *type == RUN_CONTAINER_TYPE;
+    if (was_run) {
+        run_container_t *run = CAST_run(c);
+        // Recognize one contiguous range in either order, including repeats.
+        const bool reverse = vals[0] > vals[n - 1];
+        size_t i = 1;
+        for (; i < n; ++i) {
+            const uint32_t step =
+                reverse ? vals[i - 1] - vals[i] : vals[i] - vals[i - 1];
+            if (step > 1) break;
+        }
+        if (n > 1 && i == n) {
+            const uint16_t min = (uint16_t)vals[reverse ? n - 1 : 0];
+            const uint16_t max = (uint16_t)vals[reverse ? 0 : n - 1];
+            container_t *out = container_remove_range(c, *type, min, max, type);
+            if (out != c) run_container_free(run);
+            return out;
+        }
+        // For a few removals, avoid a round trip through an 8 KiB bitset.
+        if (n <= 128) {
+            for (i = 0; i < n && run->n_runs; ++i) {
+                run_container_remove(run, (uint16_t)vals[i]);
+            }
+            if (run_container_empty(run)) {
+                run_container_free(run);
+                return NULL;
+            }
+            if (run->n_runs > RUN_CONTAINER_MAX_EFFICIENT_RUNS) {
+                return convert_run_to_efficient_container_and_free(run, type);
+            }
+            return run;
+        }
+        // Avoid expanding a run when all the values are absent.
+        while (n && !run_container_contains(run, (uint16_t)*vals)) {
+            ++vals;
+            --n;
+        }
+        if (!n) return c;
+    }
+
+    // Clear all the bits before deciding whether to switch to an array.
+    // Scattered removals from a run can also create many small runs.
+    bitset_container_t *bits = container_to_bitset(c, *type);
+    if (was_run) run_container_free(CAST_run(c));
+    for (size_t i = 0; i < n; ++i) {
+        bitset_container_remove(bits, (uint16_t)vals[i]);
+    }
+    if (!bits->cardinality) {
+        bitset_container_free(bits);
+        return NULL;
+    }
+    if (bits->cardinality <= DEFAULT_MAX_SIZE) {
+        c = array_container_from_bitset(bits);
+        *type = ARRAY_CONTAINER_TYPE;
+        bitset_container_free(bits);
+    } else {
+        c = bits;
+        *type = BITSET_CONTAINER_TYPE;
+    }
+    return was_run ? convert_run_optimize(c, *type, type) : c;
+}
+
 void roaring_bitmap_remove_many(roaring_bitmap_t *r, size_t n_args,
                                 const uint32_t *vals) {
-    if (n_args == 0 || r->high_low_container.size == 0) {
+    roaring_array_t *ra = &r->high_low_container;
+    if (n_args == 0 || ra->size == 0) return;
+    // For a handful of misses, avoid grouping and unsharing containers.
+    if (n_args > 1 && n_args <= 8) {
+        while (n_args && !roaring_bitmap_contains(r, *vals)) {
+            ++vals;
+            --n_args;
+        }
+        if (!n_args) return;
+    }
+    if (n_args == 1) {
+        roaring_bitmap_remove(r, vals[0]);
         return;
     }
-    int32_t pos =
-        -1;  // position of the container used in the previous iteration
-    for (size_t i = 0; i < n_args; i++) {
-        uint16_t key = (uint16_t)(vals[i] >> 16);
-        if (pos < 0 || key != r->high_low_container.keys[pos]) {
-            pos = ra_get_index(&r->high_low_container, key);
-            if (pos >= 0) {
-                ra_unshare_container_at_index(&r->high_low_container,
-                                              (uint16_t)pos);
-            }
-        }
-        if (pos >= 0) {
-            uint8_t new_typecode;
-            container_t *new_container;
-            new_container = container_remove(
-                r->high_low_container.containers[pos], vals[i] & 0xffff,
-                r->high_low_container.typecodes[pos], &new_typecode);
-            if (new_container != r->high_low_container.containers[pos]) {
-                container_free(r->high_low_container.containers[pos],
-                               r->high_low_container.typecodes[pos]);
-                ra_replace_key_and_container_at_index(&r->high_low_container,
-                                                      pos, key, new_container,
-                                                      new_typecode);
-            }
-            if (!container_nonzero_cardinality(new_container, new_typecode)) {
-                container_free(new_container, new_typecode);
-                ra_remove_at_index(&r->high_low_container, pos);
-                pos = -1;
-            }
-        }
+
+    // Consume groups in increasing key order, even for descending input.
+    bool reverse = (vals[0] >> 16) > (vals[n_args - 1] >> 16);
+    size_t i = 1;
+    if (reverse) {
+        while (i < n_args && (vals[i - 1] >> 16) >= (vals[i] >> 16)) ++i;
+    } else {
+        while (i < n_args && (vals[i - 1] >> 16) <= (vals[i] >> 16)) ++i;
     }
+    uint32_t *scratch = NULL;
+    CROARING_INDETERMINATE uint32_t small[64];
+    if (i != n_args) {
+        if (n_args <= sizeof(small) / sizeof(*small)) {
+            for (size_t k = 0; k < n_args; ++k) {
+                size_t j = k;
+                while (j && small[j - 1] > vals[k]) {
+                    small[j] = small[j - 1];
+                    --j;
+                }
+                small[j] = vals[k];
+            }
+            vals = small;
+        } else {
+            if (n_args <= SIZE_MAX / (2 * sizeof(*scratch))) {
+                scratch =
+                    (uint32_t *)roaring_malloc(2 * n_args * sizeof(*scratch));
+            }
+            if (scratch == NULL) {
+                for (size_t k = 0; k < n_args; ++k) {
+                    roaring_bitmap_remove(r, vals[k]);
+                }
+                return;
+            }
+            group_by_key_byte(vals, scratch + n_args, n_args, 16);
+            group_by_key_byte(scratch + n_args, scratch, n_args, 24);
+            vals = scratch;
+        }
+        reverse = false;
+    }
+
+    // [0, dst) holds the result so far. Move untouched blocks only after a
+    // container has been emptied. Slots in [dst, src) no longer own anything.
+    int32_t src = 0, dst = 0;
+    while (n_args && src < ra->size) {
+        const uint16_t key = (uint16_t)(vals[reverse ? n_args - 1 : 0] >> 16);
+        const uint32_t *group;
+        size_t count = 1;
+        if (reverse) {
+            while (count < n_args && (vals[n_args - 1 - count] >> 16) == key)
+                ++count;
+            group = vals + n_args - count;
+        } else {
+            while (count < n_args && (vals[count] >> 16) == key) ++count;
+            group = vals;
+            vals += count;
+        }
+        n_args -= count;
+
+        int32_t pos = ra_advance_until(ra, key, src - 1);
+        if (pos == ra->size) break;
+        if (pos > src && dst < src) ra_copy_range(ra, src, pos, dst);
+        dst += pos - src;
+        src = pos;
+        if (ra->keys[src] != key) continue;
+
+        ra_unshare_container_at_index(ra, (uint16_t)src);
+        uint8_t type = ra->typecodes[src];
+        container_t *c = remove_many_from_container(ra->containers[src], &type,
+                                                    group, count);
+        if (c) {
+            ra_replace_key_and_container_at_index(ra, dst++, key, c, type);
+        }
+        ++src;
+    }
+    if (dst < src) ra_shift_tail(ra, ra->size - src, dst - src);
+    if (scratch) roaring_free(scratch);
 }
 
 // there should be some SIMD optimizations possible here
