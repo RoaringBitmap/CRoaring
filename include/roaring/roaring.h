@@ -826,11 +826,13 @@ size_t roaring_bitmap_portable_deserialize_size(const char *buf,
 /**
  * Inplace version of `roaring_bitmap_or` where the second bitmap is serialized
  * in the portable format: it is used from the buffer, without creating a
- * bitmap. It modifies r.
+ * bitmap (except on big-endian systems, and on systems that may not support
+ * unaligned reads). It modifies r.
  *
  * Returns the number of bytes read (at most maxbytes). Returns 0 if the buffer
- * does not contain a valid bitmap, or if a temporary allocation fails: r is
- * then unchanged.
+ * does not contain a valid bitmap, or if there is no memory to read it: r is
+ * then unchanged. As with `roaring_bitmap_or_inplace()`, a failure to allocate
+ * memory for the result is not reported.
  *
  * Unlike with `roaring_bitmap_portable_deserialize_safe()`, there is no need to
  * call `roaring_bitmap_internal_validate()` if the source is untrusted: the

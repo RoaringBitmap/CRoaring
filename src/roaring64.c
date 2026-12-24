@@ -3439,8 +3439,8 @@ static size_t portable_inplace64(roaring64_bitmap_t *r, const char *buf,
                                  size_t maxbytes,
                                  void (*op)(roaring64_bitmap_t *,
                                             const roaring64_bitmap_t *)) {
-#if CROARING_IS_BIG_ENDIAN
-    // The payloads must be converted.
+#if !CROARING_PORTABLE_READABLE_IN_PLACE
+    // The payloads must be converted, or aligned.
     roaring64_bitmap_t *view =
         roaring64_bitmap_portable_deserialize_safe(buf, maxbytes);
     if (view == NULL) return 0;
