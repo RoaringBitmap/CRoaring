@@ -1317,6 +1317,8 @@ https://groups.google.com/forum/#!forum/roaring-bitmaps
 
 # Contributing
 
+Pull requests are limited to invited collaborators: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 When contributing a change to the project, please run `tools/run-clangcldocker.sh` after making any changes if you have docker and bash. A github action runs on all PRs to ensure formatting is consistent with this.
 
 If you are using AI, please review our [AI usage policy](AI_USAGE_POLICY.md).
@@ -1325,7 +1327,7 @@ For large PRs, prefer smaller incremental PRs or request staged review.
 
 Contributions are licensed under the project’s license. Ensure your work complies and does not infringe on third-party rights.
 
-A compiler or static-analyzer warning is not a bug. Do not report such cases as bugs. We do accept pull requests if you want to silence warnings issued by code analyzers, however.
+A compiler or static-analyzer warning is not a bug. Do not report such cases as bugs. We do accept pull requests from invited collaborators to silence warnings issued by code analyzers, however.
 
 # Stars
 
