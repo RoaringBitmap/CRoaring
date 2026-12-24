@@ -399,6 +399,44 @@ class Roaring64 {
     }
 
     /**
+     * Compute the union between the current bitmap and a bitmap serialized in
+     * the portable format, writing the result in the current bitmap, which must
+     * not be a read-only view. See roaring64_bitmap_portable_or_inplace().
+     *
+     * Returns the number of bytes read (at most maxbytes). Returns 0 if the
+     * buffer does not contain a valid bitmap: the current bitmap is then
+     * unchanged. It is safe with untrusted input: the whole content is
+     * validated first. The buffer is not modified and it is not used after the
+     * call.
+     */
+    size_t portableOrInplace(const char* buf, size_t maxbytes) noexcept {
+        return api::roaring64_bitmap_portable_or_inplace(roaring, buf,
+                                                         maxbytes);
+    }
+
+    /**
+     * Compute the intersection between the current bitmap and a
+     * bitmap serialized in the portable format, writing the result in the
+     * current bitmap. The accepted inputs, the returned value and the
+     * guarantees are the same as for portableOrInplace().
+     */
+    size_t portableAndInplace(const char* buf, size_t maxbytes) noexcept {
+        return api::roaring64_bitmap_portable_and_inplace(roaring, buf,
+                                                          maxbytes);
+    }
+
+    /**
+     * Compute the difference between the current bitmap and a
+     * bitmap serialized in the portable format, writing the result in the
+     * current bitmap. The accepted inputs, the returned value and the
+     * guarantees are the same as for portableOrInplace().
+     */
+    size_t portableAndnotInplace(const char* buf, size_t maxbytes) noexcept {
+        return api::roaring64_bitmap_portable_andnot_inplace(roaring, buf,
+                                                             maxbytes);
+    }
+
+    /**
      * Exchange the content of this bitmap with another.
      */
     void swap(Roaring64& r) noexcept { std::swap(roaring, r.roaring); }

@@ -1618,6 +1618,52 @@ DEFINE_TEST(test_cpp_decrement_end_iterator_64) {
     assert_true(prefix == bitmap.begin());
 }
 
+// Compares an operation with a serialized bitmap to the same operation in
+// memory.
+static void check_portable_inplace(
+    size_t (Roaring::*op)(const char *, size_t),
+    Roaring &(Roaring::*reference)(const Roaring &)) {
+    const uint32_t key = 65536;
+    Roaring a, b;
+    for (uint32_t i = 0; i < 20000; i++) {
+        a.add(2 * i);  // bitmap containers
+        b.add(3 * i);
+        a.add(key + 7 * i);  // several keys
+    }
+    a.addRange(5 * key + 100, 5 * key + 5000);  // run containers
+    b.addRange(5 * key + 3000, 5 * key + 9000);
+    b.addRange(6 * key, 6 * key + 10);  // only in b
+    a.runOptimize();
+    b.runOptimize();
+    std::vector<char> buf(b.getSizeInBytes());
+    assert_true(b.write(buf.data()) == buf.size());
+    const std::vector<char> before = buf;
+
+    Roaring expected = a;
+    (expected.*reference)(b);
+    Roaring r = a;
+    assert_true((r.*op)(buf.data(), buf.size()) == buf.size());
+    assert_true(r == expected);
+    assert_true(buf == before);
+
+    // invalid inputs leave the bitmap unchanged
+    r = a;
+    assert_true((r.*op)(buf.data(), buf.size() - 1) == 0);
+    assert_true((r.*op)(buf.data(), 0) == 0);
+    assert_true(r == a);
+    std::fill(buf.begin(), buf.end(), '\xff');
+    assert_true((r.*op)(buf.data(), buf.size()) == 0);
+    assert_true(r == a);
+}
+
+DEFINE_TEST(test_cpp_portable_inplace) {
+    check_portable_inplace(&Roaring::portableOrInplace, &Roaring::operator|=);
+    check_portable_inplace(&Roaring::portableAndInplace, &Roaring::operator&=);
+    check_portable_inplace(&Roaring::portableAndnotInplace,
+                           &Roaring::operator-=);
+    check_portable_inplace(&Roaring::portableXorInplace, &Roaring::operator^=);
+}
+
 DEFINE_TEST(test_cpp_frozen) {
     const uint64_t s = 65536;
 
@@ -2984,6 +3030,7 @@ int main() {
         cmocka_unit_test(test_cpp_bidirectional_iterator_64),
         cmocka_unit_test(test_cpp_end_iterator_comparison_64),
         cmocka_unit_test(test_cpp_decrement_end_iterator_64),
+        cmocka_unit_test(test_cpp_portable_inplace),
         cmocka_unit_test(test_cpp_frozen),
         cmocka_unit_test(test_cpp_frozen_64),
 #if ROARING_UNSAFE_FROZEN_TESTS
