@@ -898,6 +898,49 @@ DEFINE_TEST(test_cpp_r64_random_range_ops_vs_set) {
     r.validate();
 }
 
+// Compares an operation with a serialized bitmap to the same operation in
+// memory.
+static void check_portable_inplace(
+    size_t (Roaring64::*op)(const char*, size_t),
+    Roaring64& (Roaring64::*reference)(const Roaring64&)) {
+    const uint64_t key = UINT64_C(1) << 40;
+    Roaring64 a, b;
+    for (uint32_t i = 0; i < 20000; i++) {
+        a.add(2 * i);  // bitmap containers
+        b.add(3 * i);
+        a.add(key + 7 * i);  // several keys
+    }
+    a.addRange(5 * key + 100, 5 * key + 5000);  // run containers
+    b.addRange(5 * key + 3000, 5 * key + 9000);
+    b.addRange(6 * key, 6 * key + 10);  // only in b
+    a.runOptimize();
+    b.runOptimize();
+    std::vector<char> buf(b.getSizeInBytes());
+    assert_true(b.write(buf.data()) == buf.size());
+    const std::vector<char> before = buf;
+
+    Roaring64 expected = a;
+    (expected.*reference)(b);
+    Roaring64 r = a;
+    assert_true((r.*op)(buf.data(), buf.size()) == buf.size());
+    assert_true(r == expected);
+    assert_true(buf == before);
+
+    // invalid inputs leave the bitmap unchanged
+    r = a;
+    assert_true((r.*op)(buf.data(), buf.size() - 1) == 0);
+    assert_true((r.*op)(buf.data(), 0) == 0);
+    assert_true(r == a);
+    std::fill(buf.begin(), buf.end(), '\xff');
+    assert_true((r.*op)(buf.data(), buf.size()) == 0);
+    assert_true(r == a);
+}
+
+DEFINE_TEST(test_cpp_r64_portable_inplace) {
+    check_portable_inplace(&Roaring64::portableOrInplace,
+                           &Roaring64::operator|=);
+}
+
 int main() {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(test_cpp_r64_default_empty),
@@ -940,6 +983,7 @@ int main() {
         cmocka_unit_test(test_cpp_r64_random_range_ops_vs_set),
         cmocka_unit_test(test_cpp_r64_self_aliasing),
         cmocka_unit_test(test_cpp_r64_run_optimize_recovers_space),
+        cmocka_unit_test(test_cpp_r64_portable_inplace),
     };
     return cmocka_run_group_tests(tests, NULL, NULL);
 }
