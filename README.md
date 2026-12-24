@@ -582,6 +582,8 @@ The C++ interface is provided via the `roaring.hh` (32-bit), `roaring64map.hh`, 
   - In-place intersection with a serialized bitmap, like `portableOrInplace`.
 - `size_t Roaring::portableAndnotInplace(const char* buf, size_t maxbytes)`
   - In-place difference with a serialized bitmap, like `portableOrInplace`.
+- `size_t Roaring::portableXorInplace(const char* buf, size_t maxbytes)`
+  - In-place symmetric difference with a serialized bitmap, like `portableOrInplace`.
 
 ## Bulk Operations
 - `void addMany(size_t n, const uint32_t* values)` / `void addMany(size_t n, const uint64_t* values)`
