@@ -3741,15 +3741,16 @@ roaring_bitmap_t *roaring_bitmap_portable_deserialize_frozen(const char *buf) {
  * roaring_bitmap_internal_validate would succeed. Otherwise, *readbytes
  * is set to the size of the serialized bitmap.
  *
- * The containers point to the buffer (except on big-endian systems).
+ * The containers point to the buffer if
+ * CROARING_PORTABLE_READABLE_IN_PLACE is set; otherwise, they are copies.
  * The view must be freed with roaring_bitmap_free.
  */
 static roaring_bitmap_t *portable_validated_view(const char *buf,
                                                  size_t maxbytes,
                                                  size_t *readbytes) {
     const char *reason;
-#if CROARING_IS_BIG_ENDIAN
-    // The payloads must be converted.
+#if !CROARING_PORTABLE_READABLE_IN_PLACE
+    // The payloads must be converted, or aligned.
     roaring_bitmap_t *r =
         roaring_bitmap_portable_deserialize_safe(buf, maxbytes);
     if (r != NULL && !roaring_bitmap_internal_validate(r, &reason)) {
