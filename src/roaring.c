@@ -732,6 +732,17 @@ static void group_by_key_byte(const uint32_t *src, uint32_t *dst, size_t n,
 
 static void remove_many_from_array(array_container_t *a, const uint32_t *vals,
                                    size_t n) {
+    // Peel off a descending suffix without building a mask or moving values.
+    // A request above the current maximum is a miss, possibly a duplicate.
+    while (n && a->cardinality) {
+        const uint16_t last = a->array[a->cardinality - 1];
+        if ((uint16_t)*vals < last) break;
+        if ((uint16_t)*vals == last) --a->cardinality;
+        ++vals;
+        --n;
+    }
+    if (!n || !a->cardinality) return;
+
     // Use the in-place difference for ordered values and sort only short
     // groups. The temporary array has room for every distinct input.
     if (n <= DEFAULT_MAX_SIZE) {
@@ -878,7 +889,7 @@ void roaring_bitmap_remove_many(roaring_bitmap_t *r, size_t n_args,
     } else {
         while (i < n_args && (vals[i - 1] >> 16) <= (vals[i] >> 16)) ++i;
     }
-    uint32_t *scratch = NULL;
+    void *scratch = NULL;
     CROARING_INDETERMINATE uint32_t small[64];
     if (i != n_args) {
         if (n_args <= sizeof(small) / sizeof(*small)) {
@@ -892,9 +903,8 @@ void roaring_bitmap_remove_many(roaring_bitmap_t *r, size_t n_args,
             }
             vals = small;
         } else {
-            if (n_args <= SIZE_MAX / (2 * sizeof(*scratch))) {
-                scratch =
-                    (uint32_t *)roaring_malloc(2 * n_args * sizeof(*scratch));
+            if (n_args <= SIZE_MAX / (2 * sizeof(*vals))) {
+                scratch = roaring_malloc(2 * n_args * sizeof(*vals));
             }
             if (scratch == NULL) {
                 for (size_t k = 0; k < n_args; ++k) {
@@ -902,9 +912,34 @@ void roaring_bitmap_remove_many(roaring_bitmap_t *r, size_t n_args,
                 }
                 return;
             }
-            group_by_key_byte(vals, scratch + n_args, n_args, 16);
-            group_by_key_byte(scratch + n_args, scratch, n_args, 24);
-            vals = scratch;
+            uint32_t *tmp = (uint32_t *)scratch;
+            uint32_t *grouped = tmp + n_args;
+            // The two keys at the first change of direction are distinct.
+            // If either is missing, use the first half of the buffer as a
+            // key bitmap to filter out absent keys before both radix passes.
+            const size_t key_bytes =
+                BITSET_CONTAINER_SIZE_IN_WORDS * sizeof(uint64_t);
+            if (n_args * sizeof(*vals) >= key_bytes &&
+                (size_t)ra->size < n_args &&
+                (ra_get_index(ra, (uint16_t)(vals[i - 1] >> 16)) < 0 ||
+                 ra_get_index(ra, (uint16_t)(vals[i] >> 16)) < 0)) {
+                bitset_container_t keys;
+                keys.words = (uint64_t *)scratch;
+                keys.cardinality = ra->size;
+                memset(keys.words, 0, key_bytes);
+                bitset_set_list(keys.words, ra->keys, ra->size);
+                size_t kept = 0;
+                for (size_t k = 0; k < n_args; ++k) {
+                    const uint16_t key = (uint16_t)(vals[k] >> 16);
+                    grouped[kept] = vals[k];
+                    kept += bitset_container_get(&keys, key);
+                }
+                vals = grouped;
+                n_args = kept;
+            }
+            group_by_key_byte(vals, tmp, n_args, 16);
+            group_by_key_byte(tmp, grouped, n_args, 24);
+            vals = grouped;
         }
         reverse = false;
     }
