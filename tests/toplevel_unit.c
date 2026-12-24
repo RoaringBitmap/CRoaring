@@ -5633,6 +5633,49 @@ DEFINE_TEST(test_remove_range) {
     }
 }
 
+// Flipping in place must insert and remove containers in the middle of the
+// bitmap, and agree with roaring_bitmap_flip.
+DEFINE_TEST(test_flip_inplace_insert_and_remove) {
+    const uint32_t k = 1u << 16;
+    const uint32_t bounds[] = {0,         1,         2 * k,  2 * k + 5,
+                               3 * k,     5 * k - 1, 5 * k,  7 * k + 100,
+                               9 * k + 1, 10 * k,    12 * k, UINT32_MAX};
+    const size_t count = sizeof(bounds) / sizeof(bounds[0]);
+    for (int cow = 0; cow <= 1; cow++) {
+        roaring_bitmap_t *r = roaring_bitmap_create();
+        roaring_bitmap_add(r, 7);
+        roaring_bitmap_add_range(r, 2 * k, 5 * k);  // full containers
+        for (uint32_t i = 0; i < k; i += 2) roaring_bitmap_add(r, 7 * k + i);
+        roaring_bitmap_add_range(r, 9 * k, 10 * k);
+        roaring_bitmap_add(r, 11 * k);
+        roaring_bitmap_add(r, UINT32_MAX);
+        roaring_bitmap_set_copy_on_write(r, cow);
+        roaring_bitmap_t *saved = roaring_bitmap_from_range(0, 1, 1);
+        roaring_bitmap_or_inplace(saved, r);
+        roaring_bitmap_remove(saved, 0);
+        for (size_t i = 0; i < count; i++) {
+            for (size_t j = i; j < count; j++) {
+                roaring_bitmap_t *flipped = roaring_bitmap_copy(r);
+                roaring_bitmap_flip_inplace_closed(flipped, bounds[i],
+                                                   bounds[j]);
+                assert_bitmap_validate(flipped);
+                roaring_bitmap_t *expected =
+                    roaring_bitmap_flip_closed(r, bounds[i], bounds[j]);
+                assert_true(roaring_bitmap_equals(flipped, expected));
+                roaring_bitmap_flip_inplace_closed(flipped, bounds[i],
+                                                   bounds[j]);
+                assert_bitmap_validate(flipped);
+                assert_true(roaring_bitmap_equals(flipped, r));
+                assert_true(roaring_bitmap_equals(saved, r));
+                roaring_bitmap_free(expected);
+                roaring_bitmap_free(flipped);
+            }
+        }
+        roaring_bitmap_free(saved);
+        roaring_bitmap_free(r);
+    }
+}
+
 DEFINE_TEST(test_remove_many) {
     // multiple values per container (sorted)
     {
@@ -9321,6 +9364,7 @@ int main() {
         cmocka_unit_test(test_read_ranges_interleaved),
         cmocka_unit_test(test_add_range),
         cmocka_unit_test(test_remove_range),
+        cmocka_unit_test(test_flip_inplace_insert_and_remove),
         cmocka_unit_test(test_remove_many),
         cmocka_unit_test(test_remove_many_copy_on_write),
         cmocka_unit_test(test_remove_many_copy_on_write_many_copies),
