@@ -463,6 +463,24 @@ static inline int roaring_hamming(uint64_t x) {
 #endif  // __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 #endif
 
+// Whether the content of a bitmap in the portable format can be used where it
+// is in a buffer: it is little-endian, and at any address. The compiler may
+// assume that pointers are aligned, so we only list the systems where the reads
+// that it generates work with any address. For example, 32-bit ARM is excluded:
+// some of its instructions (ldrd, ldm) always need aligned addresses.
+#ifndef CROARING_PORTABLE_READABLE_IN_PLACE
+#if CROARING_IS_BIG_ENDIAN
+#define CROARING_PORTABLE_READABLE_IN_PLACE 0
+#elif defined(__x86_64__) || defined(__i386__) || defined(_M_X64) ||   \
+    defined(_M_IX86) || defined(_M_ARM64) || defined(__powerpc64__) || \
+    defined(__wasm__) || defined(__riscv_misaligned_fast) ||           \
+    (defined(__aarch64__) && defined(__ARM_FEATURE_UNALIGNED))
+#define CROARING_PORTABLE_READABLE_IN_PLACE 1
+#else
+#define CROARING_PORTABLE_READABLE_IN_PLACE 0
+#endif
+#endif
+
 // Host <-> big endian conversion.
 #if CROARING_IS_BIG_ENDIAN
 #define croaring_htobe64(x) (x)
