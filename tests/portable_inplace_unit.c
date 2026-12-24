@@ -53,9 +53,9 @@ static bool check(const roaring_bitmap_t *x, const char *bytes, size_t size) {
             // With all alignments, and without any slack after the content, so
             // that sanitizers can detect reads that are out of bounds.
             const size_t misalignment = rng(32);
-            char *allocated = (char *)malloc(misalignment + size + 1);
-            char *buf = (char *)realloc(allocated, misalignment + size);
-            if (buf == NULL) buf = allocated;
+            const size_t buf_size = misalignment + size;
+            char *buf = (char *)malloc(buf_size > 0 ? buf_size : 1);
+            assert_non_null(buf);
             if (size > 0) memcpy(buf + misalignment, bytes, size);
 
             roaring_bitmap_t *original = roaring_bitmap_copy(x);
