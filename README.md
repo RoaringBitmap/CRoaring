@@ -586,7 +586,7 @@ The C++ interface is provided via the `roaring.hh` (32-bit), `roaring64map.hh`, 
   - In-place union with a bitmap serialized in the portable format, without deserializing it first. Safe with untrusted data: it returns 0 and leaves the bitmap unchanged if the content is invalid. Otherwise, it returns the number of bytes read.
 - `size_t Roaring::portableAndInplace(const char* buf, size_t maxbytes)` / `size_t Roaring64::portableAndInplace(const char* buf, size_t maxbytes)`
   - In-place intersection with a serialized bitmap, like `portableOrInplace`.
-- `size_t Roaring::portableAndnotInplace(const char* buf, size_t maxbytes)`
+- `size_t Roaring::portableAndnotInplace(const char* buf, size_t maxbytes)` / `size_t Roaring64::portableAndnotInplace(const char* buf, size_t maxbytes)`
   - In-place difference with a serialized bitmap, like `portableOrInplace`.
 - `size_t Roaring::portableXorInplace(const char* buf, size_t maxbytes)`
   - In-place symmetric difference with a serialized bitmap, like `portableOrInplace`.
