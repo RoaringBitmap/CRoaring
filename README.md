@@ -115,9 +115,9 @@ Linux or macOS users might follow the following instructions if they have a rece
 
  1. Pull the library in a directory
     ```
-    wget https://github.com/RoaringBitmap/CRoaring/releases/latest/download/roaring.c
-    wget https://github.com/RoaringBitmap/CRoaring/releases/latest/download/roaring.h
-    wget https://github.com/RoaringBitmap/CRoaring/releases/latest/download/roaring.hh
+    wget https://github.com/RoaringBitmap/CRoaring/releases/download/v2.1.0/roaring.c
+    wget https://github.com/RoaringBitmap/CRoaring/releases/download/v2.1.0/roaring.h
+    wget https://github.com/RoaringBitmap/CRoaring/releases/download/v2.1.0/roaring.hh
     ```
  2. Create a new file named `demo.c` with this content:
     ```C
@@ -493,6 +493,8 @@ Below is an overview of the main functions provided by CRoaring in C, covering b
   Get the size of a serialized 32-bit bitmap (returns 0 if invalid).
 - `size_t roaring_bitmap_portable_or_inplace(roaring_bitmap_t *r, const char *buf, size_t maxbytes);`
   In-place union of a 32-bit bitmap with a serialized one, without creating a second bitmap (except on big-endian systems, and on systems that may not support unaligned reads, where a temporary bitmap is created). Safe with untrusted data: the content is validated, and the function returns 0 and leaves `r` unchanged if it is invalid. Otherwise, it returns the number of bytes read.
+- `size_t roaring_bitmap_portable_and_inplace(roaring_bitmap_t *r, const char *buf, size_t maxbytes);`
+  In-place intersection of a 32-bit bitmap with a serialized one, like `roaring_bitmap_portable_or_inplace`.
 - `size_t roaring64_bitmap_portable_deserialize_size(const char *buf, size_t maxbytes);`
   Get the size of a serialized 64-bit bitmap (returns 0 if invalid).
 
@@ -572,6 +574,8 @@ The C++ interface is provided via the `roaring.hh` (32-bit), `roaring64map.hh`, 
   - Safe deserialization (will not read past `maxbytes`).
 - `size_t Roaring::portableOrInplace(const char* buf, size_t maxbytes)`
   - In-place union with a bitmap serialized in the portable format, without deserializing it first (except on big-endian systems, and on systems that may not support unaligned reads). Safe with untrusted data: it returns 0 and leaves the bitmap unchanged if the content is invalid. Otherwise, it returns the number of bytes read.
+- `size_t Roaring::portableAndInplace(const char* buf, size_t maxbytes)`
+  - In-place intersection with a serialized bitmap, like `portableOrInplace`.
 
 ## Bulk Operations
 - `void addMany(size_t n, const uint32_t* values)` / `void addMany(size_t n, const uint64_t* values)`
@@ -1321,8 +1325,6 @@ https://groups.google.com/forum/#!forum/roaring-bitmaps
 
 # Contributing
 
-Pull requests are limited to invited collaborators: see [CONTRIBUTING.md](CONTRIBUTING.md).
-
 When contributing a change to the project, please run `tools/run-clangcldocker.sh` after making any changes if you have docker and bash. A github action runs on all PRs to ensure formatting is consistent with this.
 
 If you are using AI, please review our [AI usage policy](AI_USAGE_POLICY.md).
@@ -1331,7 +1333,7 @@ For large PRs, prefer smaller incremental PRs or request staged review.
 
 Contributions are licensed under the project’s license. Ensure your work complies and does not infringe on third-party rights.
 
-A compiler or static-analyzer warning is not a bug. Do not report such cases as bugs. We do accept pull requests from invited collaborators to silence warnings issued by code analyzers, however.
+A compiler or static-analyzer warning is not a bug. Do not report such cases as bugs. We do accept pull requests if you want to silence warnings issued by code analyzers, however.
 
 # Stars
 
