@@ -27,10 +27,25 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Holds RELEASE_DEPLOY_KEY and accepts only the default branch. The key is what
+    # lets this workflow push to the protected branch and create the tag.
+    environment: release
     steps:
+      - name: Only admins may release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" --jq .permission)
+          if [ "$role" != "admin" ]; then
+            echo "::error::Only repository admins may release ($ACTOR has '$role' access)."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
           fetch-depth: 0
 
       - name: Compute new version
