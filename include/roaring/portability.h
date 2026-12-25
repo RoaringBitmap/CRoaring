@@ -61,6 +61,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>  // will provide posix_memalign with _POSIX_C_SOURCE as defined above
+#include <string.h>
 #ifdef __GLIBC__
 #include <malloc.h>  // this should never be needed but there are some reports that it is needed.
 #endif
@@ -429,6 +430,23 @@ static inline int roaring_hamming(uint64_t x) {
 #else
 #define CROARING_ALLOW_UNALIGNED
 #endif
+
+// Read a value at any address. CROARING_ALLOW_UNALIGNED only silences the
+// sanitizer: the compiler may still assume that a uint16_t * or uint64_t * is
+// aligned. GCC 15 does when it vectorizes loops that exit early, and it then
+// uses instructions that fault with other addresses. Such loops must use these
+// functions if they read the content of a container, since it may be in a
+// buffer (see roaring_bitmap_portable_deserialize_frozen).
+inline uint16_t croaring_loadu_u16(const void *p) {
+    uint16_t x;
+    memcpy(&x, p, sizeof(x));
+    return x;
+}
+inline uint64_t croaring_loadu_u64(const void *p) {
+    uint64_t x;
+    memcpy(&x, p, sizeof(x));
+    return x;
+}
 
 #if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
 #define CROARING_IS_BIG_ENDIAN (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
