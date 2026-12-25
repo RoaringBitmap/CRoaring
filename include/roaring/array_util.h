@@ -54,8 +54,9 @@ inline int32_t binarySearch(const uint16_t *array, int32_t lenarray,
     const int32_t gap = 16;
     if (lenarray < gap) {
         for (int32_t j = 0; j < lenarray; j++) {
-            if (array[j] >= ikey) {
-                return (array[j] == ikey) ? j : -(j + 1);
+            const uint16_t v = croaring_loadu_u16(array + j);
+            if (v >= ikey) {
+                return (v == ikey) ? j : -(j + 1);
             }
         }
         return -(lenarray + 1);
@@ -109,8 +110,9 @@ inline int32_t binarySearch(const uint16_t *array, int32_t lenarray,
 #else
         const int32_t end = start + gap;
         for (int32_t j = start; j < end; j++) {
-            if (array[j] >= ikey) {
-                return (array[j] == ikey) ? j : -(j + 1);
+            const uint16_t v = croaring_loadu_u16(array + j);
+            if (v >= ikey) {
+                return (v == ikey) ? j : -(j + 1);
             }
         }
         // Unreachable: the narrowing guarantees the last element of the
@@ -120,8 +122,9 @@ inline int32_t binarySearch(const uint16_t *array, int32_t lenarray,
     }
 
     for (int32_t j = num_blocks * gap; j < lenarray; j++) {
-        if (array[j] >= ikey) {
-            return (array[j] == ikey) ? j : -(j + 1);
+        const uint16_t v = croaring_loadu_u16(array + j);
+        if (v >= ikey) {
+            return (v == ikey) ? j : -(j + 1);
         }
     }
     return -(lenarray + 1);
