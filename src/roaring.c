@@ -28,6 +28,8 @@ extern inline bool roaring_bitmap_contains(const roaring_bitmap_t *r,
                                            uint32_t val);
 extern inline int roaring_trailing_zeroes(unsigned long long input_num);
 extern inline int roaring_leading_zeroes(unsigned long long input_num);
+extern inline uint16_t croaring_loadu_u16(const void *p);
+extern inline uint64_t croaring_loadu_u64(const void *p);
 extern inline void roaring_bitmap_init_cleared(roaring_bitmap_t *r);
 extern inline bool roaring_bitmap_get_copy_on_write(const roaring_bitmap_t *r);
 extern inline void roaring_bitmap_set_copy_on_write(roaring_bitmap_t *r,
@@ -716,6 +718,7 @@ void roaring_bitmap_remove_many(roaring_bitmap_t *r, size_t n_args,
     if (n_args == 0 || r->high_low_container.size == 0) {
         return;
     }
+    bool has_empty = false;
     int32_t pos =
         -1;  // position of the container used in the previous iteration
     for (size_t i = 0; i < n_args; i++) {
@@ -740,13 +743,27 @@ void roaring_bitmap_remove_many(roaring_bitmap_t *r, size_t n_args,
                                                       pos, key, new_container,
                                                       new_typecode);
             }
+            // Removing the entry now would shift the rest of the directory:
+            // leave the empty container in place and compact at the end.
             if (!container_nonzero_cardinality(new_container, new_typecode)) {
-                container_free(new_container, new_typecode);
-                ra_remove_at_index(&r->high_low_container, pos);
-                pos = -1;
+                has_empty = true;
             }
         }
     }
+    if (!has_empty) return;
+    roaring_array_t *ra = &r->high_low_container;
+    int32_t dst = 0;
+    for (int32_t src = 0; src < ra->size; src++) {
+        container_t *c = ra->containers[src];
+        const uint8_t type = ra->typecodes[src];
+        if (container_nonzero_cardinality(c, type)) {
+            ra_replace_key_and_container_at_index(ra, dst++, ra->keys[src], c,
+                                                  type);
+        } else {
+            container_free(c, type);
+        }
+    }
+    ra->size = dst;
 }
 
 // there should be some SIMD optimizations possible here
@@ -2369,57 +2386,6 @@ bool roaring_bitmap_is_subset(const roaring_bitmap_t *r1,
         return false;
 }
 
-static void inplace_flip_container(roaring_array_t *x1_arr, uint16_t hb,
-                                   uint16_t lb_start, uint16_t lb_end) {
-    const int i = ra_get_index(x1_arr, hb);
-    uint8_t ctype_in, ctype_out;
-    container_t *flipped_container = NULL;
-    if (i >= 0) {
-        container_t *container_to_flip =
-            ra_get_container_at_index(x1_arr, (uint16_t)i, &ctype_in);
-        flipped_container = container_inot_range(
-            container_to_flip, ctype_in, (uint32_t)lb_start,
-            (uint32_t)(lb_end + 1), &ctype_out);
-        // if a new container was created, the old one was already freed
-        if (container_nonzero_cardinality(flipped_container, ctype_out)) {
-            ra_set_container_at_index(x1_arr, i, flipped_container, ctype_out);
-        } else {
-            container_free(flipped_container, ctype_out);
-            ra_remove_at_index(x1_arr, i);
-        }
-
-    } else {
-        flipped_container = container_range_of_ones(
-            (uint32_t)lb_start, (uint32_t)(lb_end + 1), &ctype_out);
-        ra_insert_new_key_value_at(x1_arr, -i - 1, hb, flipped_container,
-                                   ctype_out);
-    }
-}
-
-static void inplace_fully_flip_container(roaring_array_t *x1_arr, uint16_t hb) {
-    const int i = ra_get_index(x1_arr, hb);
-    uint8_t ctype_in, ctype_out;
-    container_t *flipped_container = NULL;
-    if (i >= 0) {
-        container_t *container_to_flip =
-            ra_get_container_at_index(x1_arr, (uint16_t)i, &ctype_in);
-        flipped_container =
-            container_inot(container_to_flip, ctype_in, &ctype_out);
-
-        if (container_nonzero_cardinality(flipped_container, ctype_out)) {
-            ra_set_container_at_index(x1_arr, i, flipped_container, ctype_out);
-        } else {
-            container_free(flipped_container, ctype_out);
-            ra_remove_at_index(x1_arr, i);
-        }
-
-    } else {
-        flipped_container = container_range_of_ones(0U, 0x10000U, &ctype_out);
-        ra_insert_new_key_value_at(x1_arr, -i - 1, hb, flipped_container,
-                                   ctype_out);
-    }
-}
-
 roaring_bitmap_t *roaring_bitmap_flip(const roaring_bitmap_t *x1,
                                       uint64_t range_start,
                                       uint64_t range_end) {
@@ -2501,36 +2467,47 @@ void roaring_bitmap_flip_inplace_closed(roaring_bitmap_t *x1,
     if (range_start > range_end) {
         return;  // empty range
     }
+    roaring_array_t *ra = &x1->high_low_container;
+    const uint32_t hb_start = range_start >> 16;
+    const uint32_t hb_end = range_end >> 16;
 
-    uint16_t hb_start = (uint16_t)(range_start >> 16);
-    const uint16_t lb_start = (uint16_t)range_start;
-    uint16_t hb_end = (uint16_t)(range_end >> 16);
-    const uint16_t lb_end = (uint16_t)range_end;
+    // Inserting or removing one key at a time would shift the rest of the
+    // directory each time. Instead, open a gap at dst for all the missing keys
+    // at once, and close what is left of it at the end. Containers are read at
+    // src and written at dst, and dst cannot overtake src.
+    int32_t dst = ra_advance_until(ra, (uint16_t)hb_start, -1);
+    int32_t last = ra_advance_until(ra, (uint16_t)hb_end, dst - 1);
+    if (last < ra->size && ra->keys[last] == hb_end) ++last;
+    const int32_t missing = (int32_t)(hb_end - hb_start + 1) - (last - dst);
+    if (missing > 0) ra_shift_tail(ra, ra->size - dst, missing);
+    int32_t src = dst + missing;
+    last += missing;
 
-    if (hb_start == hb_end) {
-        inplace_flip_container(&x1->high_low_container, hb_start, lb_start,
-                               lb_end);
-    } else {
-        // start and end containers are distinct
-        if (lb_start > 0) {
-            // handle first (partial) container
-            inplace_flip_container(&x1->high_low_container, hb_start, lb_start,
-                                   0xFFFF);
-            ++hb_start;  // for the full containers.  Can't wrap.
+    for (uint32_t hb = hb_start; hb <= hb_end; ++hb) {
+        const uint32_t lb_start = (hb == hb_start) ? (range_start & 0xFFFF) : 0;
+        const uint32_t lb_end =
+            (hb == hb_end) ? (range_end & 0xFFFF) + 1 : 0x10000;
+        uint8_t type;
+        container_t *c;
+        if (src < last && ra->keys[src] == hb) {
+            // if a new container is created, the old one is freed
+            c = (lb_start == 0 && lb_end == 0x10000)
+                    ? container_inot(ra->containers[src], ra->typecodes[src],
+                                     &type)
+                    : container_inot_range(ra->containers[src],
+                                           ra->typecodes[src], lb_start, lb_end,
+                                           &type);
+            ++src;
+            if (!container_nonzero_cardinality(c, type)) {
+                container_free(c, type);
+                continue;
+            }
+        } else {
+            c = container_range_of_ones(lb_start, lb_end, &type);
         }
-
-        if (lb_end != 0xFFFF) --hb_end;
-
-        for (uint32_t hb = hb_start; hb <= hb_end; ++hb) {
-            inplace_fully_flip_container(&x1->high_low_container, (uint16_t)hb);
-        }
-        // handle a partial final container
-        if (lb_end != 0xFFFF) {
-            inplace_flip_container(&x1->high_low_container, hb_end + 1, 0,
-                                   lb_end);
-            ++hb_end;
-        }
+        ra_replace_key_and_container_at_index(ra, dst++, (uint16_t)hb, c, type);
     }
+    if (dst < src) ra_shift_tail(ra, ra->size - src, dst - src);
 }
 
 static void offset_append_with_merge(roaring_array_t *ra, int k, container_t *c,
