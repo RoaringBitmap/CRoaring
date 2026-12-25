@@ -5633,6 +5633,49 @@ DEFINE_TEST(test_remove_range) {
     }
 }
 
+// Flipping in place must insert and remove containers in the middle of the
+// bitmap, and agree with roaring_bitmap_flip.
+DEFINE_TEST(test_flip_inplace_insert_and_remove) {
+    const uint32_t k = 1u << 16;
+    const uint32_t bounds[] = {0,         1,         2 * k,  2 * k + 5,
+                               3 * k,     5 * k - 1, 5 * k,  7 * k + 100,
+                               9 * k + 1, 10 * k,    12 * k, UINT32_MAX};
+    const size_t count = sizeof(bounds) / sizeof(bounds[0]);
+    for (int cow = 0; cow <= 1; cow++) {
+        roaring_bitmap_t *r = roaring_bitmap_create();
+        roaring_bitmap_add(r, 7);
+        roaring_bitmap_add_range(r, 2 * k, 5 * k);  // full containers
+        for (uint32_t i = 0; i < k; i += 2) roaring_bitmap_add(r, 7 * k + i);
+        roaring_bitmap_add_range(r, 9 * k, 10 * k);
+        roaring_bitmap_add(r, 11 * k);
+        roaring_bitmap_add(r, UINT32_MAX);
+        roaring_bitmap_set_copy_on_write(r, cow);
+        roaring_bitmap_t *saved = roaring_bitmap_from_range(0, 1, 1);
+        roaring_bitmap_or_inplace(saved, r);
+        roaring_bitmap_remove(saved, 0);
+        for (size_t i = 0; i < count; i++) {
+            for (size_t j = i; j < count; j++) {
+                roaring_bitmap_t *flipped = roaring_bitmap_copy(r);
+                roaring_bitmap_flip_inplace_closed(flipped, bounds[i],
+                                                   bounds[j]);
+                assert_bitmap_validate(flipped);
+                roaring_bitmap_t *expected =
+                    roaring_bitmap_flip_closed(r, bounds[i], bounds[j]);
+                assert_true(roaring_bitmap_equals(flipped, expected));
+                roaring_bitmap_flip_inplace_closed(flipped, bounds[i],
+                                                   bounds[j]);
+                assert_bitmap_validate(flipped);
+                assert_true(roaring_bitmap_equals(flipped, r));
+                assert_true(roaring_bitmap_equals(saved, r));
+                roaring_bitmap_free(expected);
+                roaring_bitmap_free(flipped);
+            }
+        }
+        roaring_bitmap_free(saved);
+        roaring_bitmap_free(r);
+    }
+}
+
 DEFINE_TEST(test_remove_many) {
     // multiple values per container (sorted)
     {
@@ -5652,6 +5695,52 @@ DEFINE_TEST(test_remove_many) {
         uint32_t values[] = {65536 + 7, 65536 + 5, 7,         5,
                              1,         65536 + 1, 65536 + 3, 3};
         sbs_remove_many(sbs, sizeof(values) / sizeof(values[0]), values);
+        sbs_compare(sbs);
+        sbs_free(sbs);
+    }
+
+    // Descending keys, with a missing key between two containers we empty.
+    {
+        sbs_t *sbs = sbs_create();
+        const uint32_t k = 1u << 16;
+        sbs_add_value(sbs, 0);
+        sbs_add_value(sbs, k);
+        sbs_add_value(sbs, 2 * k);
+        sbs_add_value(sbs, 4 * k);
+        sbs_add_value(sbs, 4 * k + 1);
+        sbs_add_range(sbs, 5 * k, 5 * k + 5);
+        sbs_add_value(sbs, 6 * k);
+        uint32_t values[] = {5 * k + 4, 5 * k + 3, 5 * k + 2, 4 * k + 1,
+                             4 * k,     3 * k,     0};
+        sbs_remove_many(sbs, sizeof(values) / sizeof(values[0]), values);
+        assert_bitmap_validate(sbs->roaring);
+        sbs_compare(sbs);
+        sbs_free(sbs);
+    }
+
+    // Interleave a bitset, an array and a run. Keys 1 and 257 share
+    // their low byte. The bitset should shrink to exactly 4096 values.
+    {
+        enum { N = 256 };
+        sbs_t *sbs = sbs_create();
+        const uint32_t array = 1u << 16, run = 257u << 16;
+        for (uint32_t i = 0; i < 4096 + N; i++) sbs_add_value(sbs, 2 * i);
+        for (uint32_t i = 0; i < 4096; i++) sbs_add_value(sbs, array + 2 * i);
+        sbs_add_range(sbs, run, run + 1023);
+        uint32_t values[3 * N + 1], saved[3 * N + 1];
+        size_t n = 0;
+        for (uint32_t i = 0; i < N; i++) {
+            values[n++] = run + 2 * i;
+            values[n++] = array + N - 1 - i;
+            values[n++] = 2 * i;
+        }
+        values[n++] = 0;  // duplicate
+        memcpy(saved, values, sizeof(values));
+        sbs_remove_many(sbs, n, values);
+        assert_memory_equal(values, saved, sizeof(values));
+        assert_bitmap_validate(sbs->roaring);
+        sbs_compare(sbs);
+        sbs_remove_many(sbs, n, values);  // now all misses
         sbs_compare(sbs);
         sbs_free(sbs);
     }
@@ -6411,6 +6500,117 @@ DEFINE_TEST(test_portable_deserialize_frozen_unaligned) {
     }
     roaring_bitmap_free(r);
 #endif
+}
+#if !CROARING_IS_BIG_ENDIAN
+// Compares the queries on a view of r placed at the given offset with the same
+// queries on r. The bitmap other must be disjoint from r.
+static void check_portable_frozen_at_offset(const roaring_bitmap_t *r,
+                                            const roaring_bitmap_t *other,
+                                            size_t offset) {
+    size_t size = roaring_bitmap_portable_size_in_bytes(r);
+    size_t other_size = roaring_bitmap_portable_size_in_bytes(other);
+    char *buf = (char *)roaring_aligned_malloc(64, size + 64);
+    char *other_buf = (char *)roaring_aligned_malloc(64, other_size + 64);
+    roaring_bitmap_portable_serialize(r, buf + offset);
+    roaring_bitmap_portable_serialize(other, other_buf + offset);
+    roaring_bitmap_t *v =
+        roaring_bitmap_portable_deserialize_frozen(buf + offset);
+    roaring_bitmap_t *w =
+        roaring_bitmap_portable_deserialize_frozen(other_buf + offset);
+    assert_non_null(v);
+    assert_non_null(w);
+
+    assert_true(roaring_bitmap_equals(v, r));
+    assert_int_equal(roaring_bitmap_minimum(v), roaring_bitmap_minimum(r));
+    assert_int_equal(roaring_bitmap_maximum(v), roaring_bitmap_maximum(r));
+    for (uint32_t x = 0; x < (6 << 16); x += 61) {
+        assert_int_equal(roaring_bitmap_contains(v, x),
+                         roaring_bitmap_contains(r, x));
+        assert_int_equal(roaring_bitmap_rank(v, x), roaring_bitmap_rank(r, x));
+        assert_int_equal(roaring_bitmap_get_index(v, x),
+                         roaring_bitmap_get_index(r, x));
+        assert_int_equal(roaring_bitmap_intersect_with_range(v, x, x + 30000),
+                         roaring_bitmap_intersect_with_range(r, x, x + 30000));
+    }
+
+    assert_false(roaring_bitmap_intersect(v, w));
+    assert_int_equal(roaring_bitmap_and_cardinality(v, w), 0);
+    assert_true(roaring_bitmap_is_subset(v, v));
+    assert_false(roaring_bitmap_is_subset(v, w));
+    roaring_bitmap_t *both = roaring_bitmap_or(v, w);
+    assert_true(roaring_bitmap_is_subset(v, both));
+    roaring_bitmap_and_inplace(both, v);
+    assert_true(roaring_bitmap_equals(both, r));
+    roaring_bitmap_free(both);
+
+    // Forward and backward, by single steps and by blocks.
+    uint64_t card = roaring_bitmap_get_cardinality(r);
+    uint32_t *values = (uint32_t *)malloc(card * sizeof(uint32_t));
+    uint32_t *read = (uint32_t *)malloc(card * sizeof(uint32_t));
+    roaring_bitmap_to_uint32_array(r, values);
+    roaring_uint32_iterator_t *it = roaring_iterator_create(v);
+    for (uint64_t i = 0; i < card; i++) {
+        assert_true(it->has_value);
+        assert_int_equal(it->current_value, values[i]);
+        roaring_uint32_iterator_advance(it);
+    }
+    assert_false(it->has_value);
+    roaring_iterator_init_last(v, it);
+    for (uint64_t i = card; i-- > 0;) {
+        assert_true(it->has_value);
+        assert_int_equal(it->current_value, values[i]);
+        roaring_uint32_iterator_previous(it);
+    }
+    assert_false(it->has_value);
+    roaring_iterator_init(v, it);
+    assert_int_equal(roaring_uint32_iterator_read(it, read, (uint32_t)card),
+                     card);
+    assert_memory_equal(read, values, card * sizeof(uint32_t));
+    roaring_uint32_iterator_free(it);
+
+    free(read);
+    free(values);
+    roaring_bitmap_free(v);
+    roaring_bitmap_free(w);
+    roaring_aligned_free(buf);
+    roaring_aligned_free(other_buf);
+}
+#endif  // !CROARING_IS_BIG_ENDIAN
+
+// The payloads of a view are at any address, including odd ones. GCC 15 used
+// aligned loads in the loops that exit early, at -O3.
+DEFINE_TEST(test_portable_frozen_early_exit_loops) {
+#if !CROARING_IS_BIG_ENDIAN
+    roaring_bitmap_t *r = roaring_bitmap_create();
+    roaring_bitmap_t *other = roaring_bitmap_create();
+    // Bitset containers with long gaps at the start and at the end.
+    for (uint32_t i = 40000; i < 60000; i += 2) roaring_bitmap_add(r, i);
+    for (uint32_t i = 0; i < 20000; i += 2) roaring_bitmap_add(other, i);
+    // Array containers with fewer than 16 values, then a larger one.
+    for (uint32_t i = 0; i < 15; i++) {
+        roaring_bitmap_add(r, (1 << 16) + 4000 * i);
+        roaring_bitmap_add(other, (1 << 16) + 4000 * i + 1);
+    }
+    for (uint32_t i = 0; i < 1003; i++) {
+        roaring_bitmap_add(r, (2 << 16) + 61 * i);
+    }
+    for (uint32_t i = 0; i < 14; i++) {
+        roaring_bitmap_add(other, (2 << 16) + 61 * 71 * i + 1);
+    }
+    roaring_bitmap_add_range(r, 3 << 16, (3 << 16) + 5000);
+    roaring_bitmap_add_range(other, (3 << 16) + 6000, (3 << 16) + 9000);
+    for (int optimized = 0; optimized < 2; optimized++) {
+        for (size_t offset = 0; offset < 16; offset++) {
+            check_portable_frozen_at_offset(r, other, offset);
+            check_portable_frozen_at_offset(other, r, offset);
+        }
+        // Run containers make the header length odd.
+        roaring_bitmap_run_optimize(r);
+        roaring_bitmap_run_optimize(other);
+    }
+    roaring_bitmap_free(r);
+    roaring_bitmap_free(other);
+#endif  // !CROARING_IS_BIG_ENDIAN
 }
 #endif  // ROARING_UNSAFE_FROZEN_TESTS
 
@@ -9275,6 +9475,7 @@ int main() {
         cmocka_unit_test(test_read_ranges_interleaved),
         cmocka_unit_test(test_add_range),
         cmocka_unit_test(test_remove_range),
+        cmocka_unit_test(test_flip_inplace_insert_and_remove),
         cmocka_unit_test(test_remove_many),
         cmocka_unit_test(test_remove_many_copy_on_write),
         cmocka_unit_test(test_remove_many_copy_on_write_many_copies),
@@ -9294,6 +9495,7 @@ int main() {
 #if ROARING_UNSAFE_FROZEN_TESTS
         cmocka_unit_test(test_portable_deserialize_frozen),
         cmocka_unit_test(test_portable_deserialize_frozen_unaligned),
+        cmocka_unit_test(test_portable_frozen_early_exit_loops),
 #endif  // ROARING_UNSAFE_FROZEN_TESTS
         cmocka_unit_test(issue_15jan2024),
         cmocka_unit_test(test_intersect_with_range_edges),
