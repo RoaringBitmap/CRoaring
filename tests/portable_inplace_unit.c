@@ -23,6 +23,7 @@ static const operation_t operations[] = {
     {"and", roaring_bitmap_portable_and_inplace, roaring_bitmap_and_inplace},
     {"andnot", roaring_bitmap_portable_andnot_inplace,
      roaring_bitmap_andnot_inplace},
+    {"xor", roaring_bitmap_portable_xor_inplace, roaring_bitmap_xor_inplace},
 };
 #define NUM_OPERATIONS (sizeof(operations) / sizeof(operations[0]))
 

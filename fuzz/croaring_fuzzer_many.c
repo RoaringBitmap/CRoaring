@@ -81,6 +81,7 @@ static const portable_inplace_t portable_inplace[] = {
     {roaring_bitmap_portable_or_inplace, roaring_bitmap_or_inplace},
     {roaring_bitmap_portable_and_inplace, roaring_bitmap_and_inplace},
     {roaring_bitmap_portable_andnot_inplace, roaring_bitmap_andnot_inplace},
+    {roaring_bitmap_portable_xor_inplace, roaring_bitmap_xor_inplace},
 };
 
 // Compare the in-place operations with a serialized bitmap with the ones with
