@@ -105,6 +105,7 @@ bitset_container_t *bitset_container_create_uninitialized(void) {
 }
 
 /* Copy one container into another. We assume that they are distinct. */
+CROARING_ALLOW_UNALIGNED
 void bitset_container_copy(const bitset_container_t *source,
                            bitset_container_t *dest) {
     dest->cardinality = source->cardinality;
@@ -259,7 +260,8 @@ bool bitset_container_intersect(const bitset_container_t *src_1,
     const uint64_t *__restrict__ words_1 = src_1->words;
     const uint64_t *__restrict__ words_2 = src_2->words;
     for (int i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; i++) {
-        if ((words_1[i] & words_2[i]) != 0) return true;
+        const uint64_t w1 = croaring_loadu_u64(words_1 + i);
+        if ((w1 & croaring_loadu_u64(words_2 + i)) != 0) return true;
     }
     return false;
 }
@@ -331,6 +333,7 @@ int bitset_container_compute_cardinality(const bitset_container_t *bitset) {
 #else  // CROARING_IS_X64
 
 /* Get the number of bits set (force computation) */
+CROARING_ALLOW_UNALIGNED
 int bitset_container_compute_cardinality(const bitset_container_t *bitset) {
     const uint64_t *words = bitset->words;
     int32_t sum = 0;
@@ -804,6 +807,7 @@ SCALAR_BITSET_CONTAINER_FN(andnot, &~, _mm256_andnot_si256, vbicq_u64)
 #elif defined(CROARING_USENEON)
 
 #define CROARING_BITSET_CONTAINER_FN(opname, opsymbol, avx_intrinsic, neon_intrinsic)  \
+CROARING_ALLOW_UNALIGNED                                                      \
 int bitset_container_##opname(const bitset_container_t *src_1,                \
                               const bitset_container_t *src_2,                \
                               bitset_container_t *dst) {                      \
@@ -892,6 +896,7 @@ int bitset_container_##opname##_justcard(const bitset_container_t *src_1,     \
 #else
 
 #define CROARING_BITSET_CONTAINER_FN(opname, opsymbol, avx_intrinsic, neon_intrinsic)  \
+CROARING_ALLOW_UNALIGNED                                                  \
 int bitset_container_##opname(const bitset_container_t *src_1,            \
                               const bitset_container_t *src_2,            \
                               bitset_container_t *dst) {                  \
@@ -1338,7 +1343,8 @@ bool bitset_container_is_subset(const bitset_container_t *container1,
         }
     }
     for(int32_t i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; ++i ) {
-		if((container1->words[i] & container2->words[i]) != container1->words[i]) {
+		const uint64_t w = croaring_loadu_u64(container1->words + i);
+		if((w & croaring_loadu_u64(container2->words + i)) != w) {
 			return false;
 		}
 	}
@@ -1421,7 +1427,7 @@ bool bitset_container_select(const bitset_container_t *container,
 CROARING_ALLOW_UNALIGNED
 uint16_t bitset_container_minimum(const bitset_container_t *container) {
   for (int32_t i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; ++i ) {
-    uint64_t w = container->words[i];
+    uint64_t w = croaring_loadu_u64(container->words + i);
     if (w != 0) {
       int r = roaring_trailing_zeroes(w);
       return r + i * 64;
@@ -1434,7 +1440,7 @@ uint16_t bitset_container_minimum(const bitset_container_t *container) {
 CROARING_ALLOW_UNALIGNED
 uint16_t bitset_container_maximum(const bitset_container_t *container) {
   for (int32_t i = BITSET_CONTAINER_SIZE_IN_WORDS - 1; i >= 0; --i ) {
-    uint64_t w = container->words[i];
+    uint64_t w = croaring_loadu_u64(container->words + i);
     if (w != 0) {
       int r = roaring_leading_zeroes(w);
       return i * 64 + 63  - r;
@@ -1514,7 +1520,7 @@ int bitset_container_index_equalorlarger(const bitset_container_t *container, ui
   while(word == 0) {
     k++;
     if(k == BITSET_CONTAINER_SIZE_IN_WORDS) return -1;
-    word = container->words[k];
+    word = croaring_loadu_u64(container->words + k);
   }
   return k * 64 + roaring_trailing_zeroes(word);
 }

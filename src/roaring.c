@@ -28,6 +28,8 @@ extern inline bool roaring_bitmap_contains(const roaring_bitmap_t *r,
                                            uint32_t val);
 extern inline int roaring_trailing_zeroes(unsigned long long input_num);
 extern inline int roaring_leading_zeroes(unsigned long long input_num);
+extern inline uint16_t croaring_loadu_u16(const void *p);
+extern inline uint64_t croaring_loadu_u64(const void *p);
 extern inline void roaring_bitmap_init_cleared(roaring_bitmap_t *r);
 extern inline bool roaring_bitmap_get_copy_on_write(const roaring_bitmap_t *r);
 extern inline void roaring_bitmap_set_copy_on_write(roaring_bitmap_t *r,
@@ -3707,6 +3709,170 @@ roaring_bitmap_t *roaring_bitmap_portable_deserialize_frozen(const char *buf) {
 
     return rb;
 #endif
+}
+
+/**
+ * Validated read-only view of a serialized bitmap (portable format),
+ * for the roaring_bitmap_portable_*_inplace functions. Returns NULL
+ * unless roaring_bitmap_portable_deserialize_safe followed by
+ * roaring_bitmap_internal_validate would succeed. Otherwise, *readbytes
+ * is set to the size of the serialized bitmap.
+ *
+ * The containers point to the buffer if
+ * CROARING_PORTABLE_READABLE_IN_PLACE is set; otherwise, they are copies.
+ * The view must be freed with roaring_bitmap_free.
+ */
+static roaring_bitmap_t *portable_validated_view(const char *buf,
+                                                 size_t maxbytes,
+                                                 size_t *readbytes) {
+    const char *reason;
+#if !CROARING_PORTABLE_READABLE_IN_PLACE
+    // The payloads must be converted, or aligned.
+    roaring_bitmap_t *r =
+        roaring_bitmap_portable_deserialize_safe(buf, maxbytes);
+    if (r != NULL && !roaring_bitmap_internal_validate(r, &reason)) {
+        roaring_bitmap_free(r);
+        return NULL;
+    }
+    *readbytes = roaring_bitmap_portable_deserialize_size(buf, maxbytes);
+    return r;
+#else
+    const char *const start = buf;
+    size_t remaining = maxbytes;
+
+    uint32_t cookie;
+    if (remaining < sizeof(cookie)) return NULL;
+    memcpy(&cookie, buf, sizeof(cookie));
+    buf += sizeof(cookie);
+    remaining -= sizeof(cookie);
+
+    uint32_t size;
+    const uint8_t *run_flags = NULL;
+    if (cookie == SERIAL_COOKIE_NO_RUNCONTAINER) {
+        if (remaining < sizeof(size)) return NULL;
+        memcpy(&size, buf, sizeof(size));
+        buf += sizeof(size);
+        remaining -= sizeof(size);
+        if (size > (1 << 16)) return NULL;
+    } else if ((cookie & 0xFFFF) == SERIAL_COOKIE) {
+        size = (cookie >> 16) + 1;
+        const size_t flags_size = (size + 7) / 8;
+        if (remaining < flags_size) return NULL;
+        run_flags = (const uint8_t *)buf;
+        buf += flags_size;
+        remaining -= flags_size;
+    } else {
+        return NULL;
+    }
+
+    // Keys and cardinalities, followed by the offsets, if any. We do not trust
+    // the offsets: like roaring_bitmap_portable_deserialize_safe, we ignore
+    // them and read the containers one after the other.
+    const char *const headers = buf;
+    size_t headers_size = size * 2 * sizeof(uint16_t);
+    if (run_flags == NULL || size >= NO_OFFSET_THRESHOLD) {
+        headers_size += size * sizeof(uint32_t);
+    }
+    if (remaining < headers_size) return NULL;
+    buf += headers_size;
+    remaining -= headers_size;
+
+    // A single allocation, by decreasing alignment. The size of the buffer
+    // bounds the number of containers, and so the size of the allocation.
+    typedef union {
+        bitset_container_t bitset;
+        array_container_t array;
+        run_container_t run;
+    } any_container_t;
+    char *arena = (char *)roaring_malloc(
+        sizeof(roaring_bitmap_t) +
+        size * (sizeof(any_container_t) + sizeof(container_t *) +
+                sizeof(uint16_t) + sizeof(uint8_t)));
+    if (arena == NULL) return NULL;
+    roaring_bitmap_t *r =
+        (roaring_bitmap_t *)arena_alloc(&arena, sizeof(roaring_bitmap_t));
+    any_container_t *views =
+        (any_container_t *)arena_alloc(&arena, size * sizeof(any_container_t));
+    roaring_array_t *ra = &r->high_low_container;
+    ra->flags = ROARING_FLAG_FROZEN;
+    ra->size = (int32_t)size;
+    ra->allocation_size = (int32_t)size;
+    ra->containers =
+        (container_t **)arena_alloc(&arena, size * sizeof(container_t *));
+    ra->keys = (uint16_t *)arena_alloc(&arena, size * sizeof(uint16_t));
+    ra->typecodes = (uint8_t *)arena_alloc(&arena, size * sizeof(uint8_t));
+
+    int32_t previous_key = -1;
+    for (uint32_t i = 0; i < size; i++) {
+        uint16_t header[2];  // key, cardinality - 1
+        memcpy(header, headers + i * sizeof(header), sizeof(header));
+        if (header[0] <= previous_key) goto invalid;
+        previous_key = header[0];
+        const int32_t cardinality = header[1] + 1;
+
+        any_container_t *c = &views[i];
+        size_t payload;
+        uint8_t type;
+        if (run_flags != NULL && (run_flags[i / 8] & (1 << (i % 8))) != 0) {
+            uint16_t n_runs;
+            if (remaining < sizeof(n_runs)) goto invalid;
+            memcpy(&n_runs, buf, sizeof(n_runs));
+            buf += sizeof(n_runs);
+            remaining -= sizeof(n_runs);
+            type = RUN_CONTAINER_TYPE;
+            payload = n_runs * sizeof(rle16_t);
+            c->run.n_runs = n_runs;
+            c->run.capacity = n_runs;
+            c->run.runs = (rle16_t *)buf;
+        } else if (cardinality > DEFAULT_MAX_SIZE) {
+            type = BITSET_CONTAINER_TYPE;
+            payload = BITSET_CONTAINER_SIZE_IN_WORDS * sizeof(uint64_t);
+            c->bitset.cardinality = cardinality;
+            c->bitset.words = (uint64_t *)buf;
+        } else {
+            type = ARRAY_CONTAINER_TYPE;
+            payload = cardinality * sizeof(uint16_t);
+            c->array.cardinality = cardinality;
+            c->array.capacity = cardinality;
+            c->array.array = (uint16_t *)buf;
+        }
+        if (remaining < payload) goto invalid;
+        buf += payload;
+        remaining -= payload;
+        if (!container_internal_validate((container_t *)c, type, &reason)) {
+            goto invalid;
+        }
+        ra->keys[i] = header[0];
+        ra->typecodes[i] = type;
+        ra->containers[i] = (container_t *)c;
+    }
+    *readbytes = (size_t)(buf - start);
+    return r;
+
+invalid:
+    roaring_free(r);
+    return NULL;
+#endif
+}
+
+static size_t portable_inplace(roaring_bitmap_t *r, const char *buf,
+                               size_t maxbytes,
+                               void (*op)(roaring_bitmap_t *,
+                                          const roaring_bitmap_t *)) {
+    size_t readbytes;
+    roaring_bitmap_t *view = portable_validated_view(buf, maxbytes, &readbytes);
+    if (view == NULL) return 0;
+    // If r is empty, op may replace its copy-on-write flag by the one of view.
+    const bool cow = is_cow(r);
+    op(r, view);
+    roaring_bitmap_set_copy_on_write(r, cow);
+    roaring_bitmap_free(view);
+    return readbytes;
+}
+
+size_t roaring_bitmap_portable_or_inplace(roaring_bitmap_t *r, const char *buf,
+                                          size_t maxbytes) {
+    return portable_inplace(r, buf, maxbytes, roaring_bitmap_or_inplace);
 }
 
 void roaring_bitmap_word_range_to_bitset(const roaring_bitmap_t *r,

@@ -22,6 +22,7 @@ add_c_test(refcount_unit)
 target_compile_definitions(refcount_unit PRIVATE
   CROARING_ATOMIC_IMPL=CROARING_ATOMIC_IMPL_NONE)
 add_c_test(robust_deserialization_unit)
+add_c_test(portable_inplace_unit)
 add_c_test(container_comparison_unit)
 add_c_test(add_offset)
 add_cpp_test(art_unit)
