@@ -943,6 +943,8 @@ DEFINE_TEST(test_cpp_r64_portable_inplace) {
                            &Roaring64::operator&=);
     check_portable_inplace(&Roaring64::portableAndnotInplace,
                            &Roaring64::operator-=);
+    check_portable_inplace(&Roaring64::portableXorInplace,
+                           &Roaring64::operator^=);
 }
 
 int main() {
