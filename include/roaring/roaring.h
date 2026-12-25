@@ -854,6 +854,15 @@ size_t roaring_bitmap_portable_and_inplace(roaring_bitmap_t *r, const char *buf,
                                            size_t maxbytes);
 
 /**
+ * Inplace version of `roaring_bitmap_andnot` where the second bitmap is
+ * serialized in the portable format. It modifies r. See
+ * `roaring_bitmap_portable_or_inplace()`: the accepted inputs, the returned
+ * value and the guarantees are the same.
+ */
+size_t roaring_bitmap_portable_andnot_inplace(roaring_bitmap_t *r,
+                                              const char *buf, size_t maxbytes);
+
+/**
  * How many bytes are required to serialize this bitmap.
  *
  * This is meant to be compatible with the Java and Go versions:

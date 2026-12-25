@@ -447,6 +447,17 @@ class Roaring {
     }
 
     /**
+     * Compute the difference between the current bitmap and a
+     * bitmap serialized in the portable format, writing the result in the
+     * current bitmap. The accepted inputs, the returned value and the
+     * guarantees are the same as for portableOrInplace().
+     */
+    size_t portableAndnotInplace(const char *buf, size_t maxbytes) noexcept {
+        return api::roaring_bitmap_portable_andnot_inplace(&roaring, buf,
+                                                           maxbytes);
+    }
+
+    /**
      * Exchange the content of this bitmap with another.
      */
     void swap(Roaring &r) noexcept { std::swap(r.roaring, roaring); }
