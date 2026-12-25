@@ -711,6 +711,28 @@ roaring64_bitmap_t *roaring64_bitmap_portable_deserialize_frozen(
     const char *buf, size_t maxbytes);
 
 /**
+ * In-place version of `roaring64_bitmap_or` where the second bitmap is
+ * serialized in the portable format: it is used from the buffer, without
+ * copying its content (a temporary bitmap is created on big-endian systems, and
+ * on systems that may not support unaligned reads). It modifies `r`, which must
+ * not be a read-only view.
+ *
+ * Returns the number of bytes read (at most `maxbytes`). Returns 0 if the
+ * buffer does not contain a valid bitmap: `r` is then unchanged.
+ *
+ * Unlike with `roaring64_bitmap_portable_deserialize_safe()`, there is no need
+ * to call `roaring64_bitmap_internal_validate()` if the source is untrusted:
+ * the whole content is validated before `r` is modified. The accepted inputs
+ * are the ones for which `roaring64_bitmap_portable_deserialize_safe()`
+ * followed by `roaring64_bitmap_internal_validate()` succeeds.
+ *
+ * The buffer needs no particular alignment, it is not modified, and `r` does
+ * not refer to it after the call.
+ */
+size_t roaring64_bitmap_portable_or_inplace(roaring64_bitmap_t *r,
+                                            const char *buf, size_t maxbytes);
+
+/**
  * Returns the number of bytes required to serialize this bitmap in a "frozen"
  * format. This is not compatible with any other serialization formats.
  *

@@ -307,6 +307,46 @@ static void do_op(reader_t *r, roaring64_bitmap_t *r1, roaring64_bitmap_t **r2,
             break;
     }
 }
+
+// ---- in-place operations with a serialized bitmap -------------------------
+
+typedef struct {
+    size_t (*portable)(roaring64_bitmap_t *, const char *, size_t);
+    void (*inplace)(roaring64_bitmap_t *, const roaring64_bitmap_t *);
+} portable_inplace_t;
+
+static const portable_inplace_t portable_inplace[] = {
+    {roaring64_bitmap_portable_or_inplace, roaring64_bitmap_or_inplace},
+};
+
+// Compare the in-place operations with a serialized bitmap with the ones with
+// a deserialized bitmap, for any input.
+static void check_portable_inplace(const roaring64_bitmap_t *x, const char *buf,
+                                   size_t size) {
+    roaring64_bitmap_t *y =
+        roaring64_bitmap_portable_deserialize_safe(buf, size);
+    if (y != NULL && !roaring64_bitmap_internal_validate(y, NULL)) {
+        roaring64_bitmap_free(y);
+        y = NULL;
+    }
+    const size_t expected_read =
+        y == NULL ? 0 : roaring64_bitmap_portable_deserialize_size(buf, size);
+    const size_t n = sizeof(portable_inplace) / sizeof(portable_inplace[0]);
+    for (size_t i = 0; i < n; i++) {
+        roaring64_bitmap_t *expected = roaring64_bitmap_copy(x);
+        roaring64_bitmap_t *actual = roaring64_bitmap_copy(x);
+        if (y != NULL) portable_inplace[i].inplace(expected, y);
+        if (portable_inplace[i].portable(actual, buf, size) != expected_read) {
+            abort();
+        }
+        if (!roaring64_bitmap_internal_validate(actual, NULL)) abort();
+        if (!roaring64_bitmap_equals(actual, expected)) abort();
+        roaring64_bitmap_free(expected);
+        roaring64_bitmap_free(actual);
+    }
+    roaring64_bitmap_free(y);
+}
+
 // ---- portable/frozen round-trip property checks ---------------------------
 
 static void roundtrip_portable(const roaring64_bitmap_t *r1) {
@@ -425,6 +465,21 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     roundtrip_portable(r1);
     roundtrip_frozen(r1);
     fuzz_raw_streams(data, size);
+
+    check_portable_inplace(r1, (const char *)data, size);
+    if (r2) {
+        size_t size2 = roaring64_bitmap_portable_size_in_bytes(r2);
+        char *buf = (char *)malloc(size2);
+        if (buf) {
+            roaring64_bitmap_portable_serialize(r2, buf);
+            check_portable_inplace(r1, buf, size2);
+            // corrupted
+            size_t at = data[size - 1] | ((size_t)data[size - 2] << 8);
+            buf[at % size2] ^= (char)(1 << (data[size - 3] % 8));
+            check_portable_inplace(r1, buf, size2);
+            free(buf);
+        }
+    }
 
     roaring64_bitmap_free(r1);
     if (r2) roaring64_bitmap_free(r2);

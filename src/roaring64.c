@@ -3127,12 +3127,12 @@ roaring64_bitmap_t *roaring64_bitmap_frozen_view(const char *buf,
 }
 
 #if !CROARING_IS_BIG_ENDIAN
-// Only used by roaring64_bitmap_portable_deserialize_frozen, which refuses to
-// run on big-endian systems.
+// Only used by portable_view64, which is not available on big-endian systems.
 static bool view_one_portable32(roaring64_bitmap_t *r,
                                 frozen_container_header_t *headers,
                                 uint32_t high32, const char *buf,
-                                size_t maxbytes, size_t *consumed) {
+                                size_t maxbytes, bool validate,
+                                size_t *consumed) {
     *consumed = roaring_bitmap_portable_deserialize_size(buf, maxbytes);
     if (*consumed == 0 || *consumed > maxbytes) {
         return false;
@@ -3193,7 +3193,8 @@ static bool view_one_portable32(roaring64_bitmap_t *r,
         if (remaining < off_bytes) {
             return false;
         }
-        offset_bytes = buf;
+        // roaring64_bitmap_portable_deserialize_safe ignores the offsets.
+        offset_bytes = validate ? NULL : buf;
         buf += off_bytes;
         remaining -= off_bytes;
     }
@@ -3280,6 +3281,10 @@ static bool view_one_portable32(roaring64_bitmap_t *r,
             header->array.array = (uint16_t *)payload;
             c = (container_t *)&header->array;
         }
+        const char *reason;
+        if (validate && !container_internal_validate(c, typecode, &reason)) {
+            return false;
+        }
         set_container_at(r, index, c, typecode);
 
         uint8_t high48[ART_KEY_BYTES];
@@ -3294,21 +3299,24 @@ static bool view_one_portable32(roaring64_bitmap_t *r,
     }
     return true;
 }
-#endif  // !CROARING_IS_BIG_ENDIAN
 
+/**
+ * Read-only view of a serialized bitmap (portable format): the containers
+ * point to the buffer. It must be freed with roaring64_bitmap_free. Returns
+ * NULL in case of failure. Otherwise, *readbytes is set to the size of the
+ * serialized bitmap.
+ *
+ * If validate is true, it succeeds only if
+ * roaring64_bitmap_portable_deserialize_safe followed by
+ * roaring64_bitmap_internal_validate would succeed. There is no need to
+ * validate the ART and the container slots, which are built here.
+ */
 CROARING_ALLOW_UNALIGNED
-roaring64_bitmap_t *roaring64_bitmap_portable_deserialize_frozen(
-    const char *buf, size_t maxbytes) {
+static roaring64_bitmap_t *portable_view64(const char *buf, size_t maxbytes,
+                                           bool validate, size_t *readbytes) {
     if (buf == NULL) {
         return NULL;
     }
-#if CROARING_IS_BIG_ENDIAN
-    // The portable format is little-endian and this function uses the payload
-    // bytes where they sit, so there is no correct view of them here. Refuse
-    // rather than hand back a bitmap that silently reads byte-swapped values.
-    (void)maxbytes;
-    return NULL;
-#else
     size_t remaining = maxbytes;
 
     if (remaining < sizeof(uint64_t)) {
@@ -3379,6 +3387,7 @@ roaring64_bitmap_t *roaring64_bitmap_portable_deserialize_frozen(
     }
     // ART is owned; payloads alias buf.
     r->flags = ROARING_FLAG_FROZEN;
+    art_reserve(&r->art, ncontainers);
 
     previous_high32 = -1;
     for (uint64_t bucket = 0; bucket < buckets; ++bucket) {
@@ -3398,7 +3407,7 @@ roaring64_bitmap_t *roaring64_bitmap_portable_deserialize_frozen(
         previous_high32 = high32;
 
         size_t consumed = 0;
-        if (!view_one_portable32(r, headers, high32, buf, remaining,
+        if (!view_one_portable32(r, headers, high32, buf, remaining, validate,
                                  &consumed)) {
             roaring64_bitmap_free(r);
             return NULL;
@@ -3406,8 +3415,55 @@ roaring64_bitmap_t *roaring64_bitmap_portable_deserialize_frozen(
         buf += consumed;
         remaining -= consumed;
     }
+    *readbytes = maxbytes - remaining;
     return r;
+}
+#endif  // !CROARING_IS_BIG_ENDIAN
+
+roaring64_bitmap_t *roaring64_bitmap_portable_deserialize_frozen(
+    const char *buf, size_t maxbytes) {
+#if CROARING_IS_BIG_ENDIAN
+    // The portable format is little-endian and this function uses the payload
+    // bytes where they sit, so there is no correct view of them here. Refuse
+    // rather than hand back a bitmap that silently reads byte-swapped values.
+    (void)buf;
+    (void)maxbytes;
+    return NULL;
+#else
+    size_t readbytes;
+    return portable_view64(buf, maxbytes, /*validate=*/false, &readbytes);
 #endif
+}
+
+static size_t portable_inplace64(roaring64_bitmap_t *r, const char *buf,
+                                 size_t maxbytes,
+                                 void (*op)(roaring64_bitmap_t *,
+                                            const roaring64_bitmap_t *)) {
+#if !CROARING_PORTABLE_READABLE_IN_PLACE
+    // The payloads must be converted, or aligned.
+    roaring64_bitmap_t *view =
+        roaring64_bitmap_portable_deserialize_safe(buf, maxbytes);
+    if (view == NULL) return 0;
+    if (!roaring64_bitmap_internal_validate(view, NULL)) {
+        roaring64_bitmap_free(view);
+        return 0;
+    }
+    const size_t readbytes =
+        roaring64_bitmap_portable_deserialize_size(buf, maxbytes);
+#else
+    size_t readbytes;
+    roaring64_bitmap_t *view =
+        portable_view64(buf, maxbytes, /*validate=*/true, &readbytes);
+    if (view == NULL) return 0;
+#endif
+    op(r, view);
+    roaring64_bitmap_free(view);
+    return readbytes;
+}
+
+size_t roaring64_bitmap_portable_or_inplace(roaring64_bitmap_t *r,
+                                            const char *buf, size_t maxbytes) {
+    return portable_inplace64(r, buf, maxbytes, roaring64_bitmap_or_inplace);
 }
 
 bool roaring64_bitmap_iterate(const roaring64_bitmap_t *r,
