@@ -362,7 +362,8 @@ inline bool array_container_contains(const array_container_t *arr,
     int32_t cardinality = arr->cardinality;
     if (cardinality < gap) {
         for (int32_t j = 0; j < cardinality; j++) {
-            if (carr[j] >= pos) return carr[j] == pos;
+            const uint16_t v = croaring_loadu_u16(carr + j);
+            if (v >= pos) return v == pos;
         }
         return false;
     }
@@ -414,14 +415,15 @@ inline bool array_container_contains(const array_container_t *arr,
         return _mm_movemask_epi8(hit) != 0;
 #else
         for (int32_t j = 0; j < gap; j++) {
-            if (blk[j] >= pos) return blk[j] == pos;
+            const uint16_t v = croaring_loadu_u16(blk + j);
+            if (v >= pos) return v == pos;
         }
         return false;
 #endif
     }
 
     for (int32_t j = num_blocks * gap; j < cardinality; j++) {
-        uint16_t v = carr[j];
+        uint16_t v = croaring_loadu_u16(carr + j);
         if (v >= pos) return (v == pos);
     }
     return false;
