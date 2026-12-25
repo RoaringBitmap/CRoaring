@@ -1,0 +1,36 @@
+name: Ubuntu-GCC15-CI
+
+'on':
+  - push
+  - pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    # At -O3, GCC 15 vectorizes loops that exit early and assumes that pointers
+    # are aligned, unlike the other releases. Portable frozen views have
+    # unaligned payloads.
+    name: ubuntu-gcc15${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container: gcc:15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: '', options: '' }
+          - { name: -no-x64, options: -DROARING_DISABLE_X64=ON }
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install CMake
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake
+      - name: Build and Test
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DENABLE_ROARING_TESTS=ON -DROARING_UNSAFE_FROZEN_TESTS=ON ${{ matrix.options }}
+          cmake --build build -j 4
+          ctest --test-dir build --output-on-failure -j 4
