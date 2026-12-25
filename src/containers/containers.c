@@ -449,7 +449,7 @@ bool container_iterator_read_into_uint32(const container_t *c, uint8_t typecode,
                 while (word == 0 &&
                        wordindex + 1 < BITSET_CONTAINER_SIZE_IN_WORDS) {
                     wordindex++;
-                    word = bc->words[wordindex];
+                    word = croaring_loadu_u64(bc->words + wordindex);
                 }
             } while (word != 0 && *consumed < count);
 
@@ -541,7 +541,7 @@ bool container_iterator_read_into_uint64(const container_t *c, uint8_t typecode,
                 while (word == 0 &&
                        wordindex + 1 < BITSET_CONTAINER_SIZE_IN_WORDS) {
                     wordindex++;
-                    word = bc->words[wordindex];
+                    word = croaring_loadu_u64(bc->words + wordindex);
                 }
             } while (word != 0 && *consumed < count);
 
@@ -631,7 +631,7 @@ bool container_iterator_read_backward_into_uint32(
                 // Skip unset bits.
                 while (word == 0 && wordindex > 0) {
                     wordindex--;
-                    word = bc->words[wordindex];
+                    word = croaring_loadu_u64(bc->words + wordindex);
                 }
             } while (word != 0 && *consumed < count);
 
@@ -723,7 +723,7 @@ bool container_iterator_read_backward_into_uint64(
                 // Skip unset bits.
                 while (word == 0 && wordindex > 0) {
                     wordindex--;
-                    word = bc->words[wordindex];
+                    word = croaring_loadu_u64(bc->words + wordindex);
                 }
             } while (word != 0 && *consumed < count);
 
@@ -1005,7 +1005,8 @@ uint16_t container_iterator_find_run_end(const container_t *c, uint8_t typecode,
             const array_container_t *ac = const_CAST_array(c);
             uint16_t v = *value;
             while (it->index + 1 < ac->cardinality &&
-                   ac->array[it->index + 1] == (uint16_t)(v + 1)) {
+                   croaring_loadu_u16(ac->array + it->index + 1) ==
+                       (uint16_t)(v + 1)) {
                 it->index++;
                 v++;
             }
@@ -1031,7 +1032,7 @@ uint16_t container_iterator_find_run_end(const container_t *c, uint8_t typecode,
             while (word == 0 &&
                    wordindex + 1 < BITSET_CONTAINER_SIZE_IN_WORDS) {
                 wordindex++;
-                word = ~bc->words[wordindex];
+                word = ~croaring_loadu_u64(bc->words + wordindex);
             }
             if (word != 0) {
                 run_end = (uint16_t)(wordindex * 64 +
@@ -1048,7 +1049,7 @@ uint16_t container_iterator_find_run_end(const container_t *c, uint8_t typecode,
                 while (word == 0 &&
                        wordindex + 1 < BITSET_CONTAINER_SIZE_IN_WORDS) {
                     wordindex++;
-                    word = bc->words[wordindex];
+                    word = croaring_loadu_u64(bc->words + wordindex);
                 }
                 if (word != 0) {
                     *has_more = true;
@@ -1088,7 +1089,8 @@ uint16_t container_iterator_find_run_start(const container_t *c,
             const array_container_t *ac = const_CAST_array(c);
             uint16_t v = *value;
             while (it->index > 0 &&
-                   ac->array[it->index - 1] == (uint16_t)(v - 1)) {
+                   croaring_loadu_u16(ac->array + it->index - 1) ==
+                       (uint16_t)(v - 1)) {
                 it->index--;
                 v--;
             }
@@ -1112,7 +1114,7 @@ uint16_t container_iterator_find_run_start(const container_t *c,
             uint64_t word =
                 ~bc->words[wordindex] & (UINT64_MAX >> (63 - (pos % 64)));
             while (word == 0 && --wordindex >= 0) {
-                word = ~bc->words[wordindex];
+                word = ~croaring_loadu_u64(bc->words + wordindex);
             }
             uint16_t run_start;
             if (word != 0) {
@@ -1129,7 +1131,7 @@ uint16_t container_iterator_find_run_start(const container_t *c,
                 word = bc->words[wordindex] &
                        (UINT64_MAX >> (63 - (prev_pos % 64)));
                 while (word == 0 && --wordindex >= 0) {
-                    word = bc->words[wordindex];
+                    word = croaring_loadu_u64(bc->words + wordindex);
                 }
                 if (word != 0) {
                     *has_more = true;

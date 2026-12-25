@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <array>
 #include <benchmark/benchmark.h>
 #include <random>
 #include <set>
+#include <vector>
 
 #include "performancecounters/event_counter.h"
 #include "roaring/roaring64.h"
@@ -235,6 +237,40 @@ static void setInsert(benchmark::State& state) {
     state.SetItemsProcessed(count);
 }
 BENCHMARK(setInsert)->ArgsProduct({kCountAndDensityRange});
+
+// A stride of 2 fills one array, 65536 creates one container per value.
+static void r32RemoveMany(benchmark::State& state) {
+    const uint64_t count = state.range(0);
+    const uint32_t stride = static_cast<uint32_t>(state.range(1));
+    const uint32_t step = static_cast<uint32_t>(state.range(3));
+    roaring_bitmap_t* base =
+        roaring_bitmap_from_range(0, count * stride, stride);
+    std::vector<uint32_t> values(count / step);
+    for (size_t i = 0; i < values.size(); ++i) {
+        values[i] = static_cast<uint32_t>(i) * step * stride;
+    }
+    if (state.range(2)) {
+        std::shuffle(values.begin(), values.end(), std::mt19937(42));
+    }
+    for (auto _ : state) {
+        state.PauseTiming();
+        roaring_bitmap_t* r = roaring_bitmap_copy(base);
+        state.ResumeTiming();
+        roaring_bitmap_remove_many(r, values.size(), values.data());
+        state.PauseTiming();
+        roaring_bitmap_free(r);
+        state.ResumeTiming();
+    }
+    roaring_bitmap_free(base);
+    state.SetItemsProcessed(state.iterations() * values.size());
+}
+BENCHMARK(r32RemoveMany)
+    ->ArgNames({"count", "stride", "shuffle", "remove_every"})
+    ->ArgsProduct({{256, 1024, 4096}, {2}, {0, 1}, {1}})
+    ->ArgsProduct({{4096, 16384, 65536}, {65536}, {0, 1}, {1}})
+    ->Args({4096, 2, 0, 2})
+    ->Args({4096, 2, 1, 64})
+    ->Args({65536, 65536, 0, 2});
 
 static void r64Remove(benchmark::State& state) {
     size_t count = state.range(0);
