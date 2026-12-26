@@ -895,6 +895,7 @@ size_t bitset_extract_setbits(const uint64_t *words, size_t length,
     return outpos;
 }
 
+CROARING_ALLOW_UNALIGNED
 size_t bitset_extract_intersection_setbits_uint16(
     const uint64_t *__restrict__ words1, const uint64_t *__restrict__ words2,
     size_t length, uint16_t *out, uint16_t base) {
@@ -919,6 +920,7 @@ size_t bitset_extract_intersection_setbits_uint16(
 // can land up to K - 1 values past the last real one, so it stops while 64
 // slots of slack remain in "out"; the caller finishes with the plain loop.
 #define CROARING_DEFINE_EXTRACT_INTERSECTION_K(K)                             \
+    CROARING_ALLOW_UNALIGNED                                                  \
     static inline size_t extract_intersection_branchless_##K(                 \
         const uint64_t *__restrict__ words1,                                  \
         const uint64_t *__restrict__ words2, size_t length, uint16_t *out,    \
