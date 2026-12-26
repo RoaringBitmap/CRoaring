@@ -116,7 +116,7 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"dd/d7a/structroaring__bitmap__s.html"
+"dc/d56/roaring_8h_source.html"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronization';
