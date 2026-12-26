@@ -184,6 +184,7 @@ Functions</h2></td></tr>
 <tr class="memitem:a2916e66c2048b9ae08ef25e80f11e37d" id="r_a2916e66c2048b9ae08ef25e80f11e37d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2916e66c2048b9ae08ef25e80f11e37d">roaring_bitmap_clear</a> (<a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r)</td></tr>
 <tr class="memitem:a4b15efab08a78a20645a96d9a69ad587" id="r_a4b15efab08a78a20645a96d9a69ad587"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4b15efab08a78a20645a96d9a69ad587">roaring_bitmap_to_uint32_array</a> (const <a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r, uint32_t *ans)</td></tr>
 <tr class="memitem:a981ceddb33269e47cc3c61b9bf71a450" id="r_a981ceddb33269e47cc3c61b9bf71a450"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a981ceddb33269e47cc3c61b9bf71a450">roaring_bitmap_to_bitset</a> (const <a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r, bitset_t *bitset)</td></tr>
+<tr class="memitem:ac3d8c2fee4e400b089da7d13d596bf2a" id="r_ac3d8c2fee4e400b089da7d13d596bf2a"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac3d8c2fee4e400b089da7d13d596bf2a">roaring_bitmap_from_bitset</a> (const bitset_t *bitset)</td></tr>
 <tr class="memitem:ad7be88330c6f63dccb9626f273190cb0" id="r_ad7be88330c6f63dccb9626f273190cb0"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad7be88330c6f63dccb9626f273190cb0">roaring_bitmap_word_range_to_bitset</a> (const <a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r, uint32_t first_word, uint32_t n_words, uint64_t *words)</td></tr>
 <tr class="memitem:a48b73721e801bee831cb7b2872cf0a29" id="r_a48b73721e801bee831cb7b2872cf0a29"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a48b73721e801bee831cb7b2872cf0a29">roaring_bitmap_range_uint32_array</a> (const <a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r, size_t offset, size_t limit, uint32_t *ans)</td></tr>
 <tr class="memitem:a5bdd7bac04c54bca69caa27c9a72d007" id="r_a5bdd7bac04c54bca69caa27c9a72d007"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5bdd7bac04c54bca69caa27c9a72d007">roaring_bitmap_remove_run_compression</a> (<a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r)</td></tr>
@@ -362,7 +363,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#aec401e111190871fb95faaa0e4d66757">roaring_uint32_iterator_advance</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01229">1229</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01260">1260</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#aec401e111190871fb95faaa0e4d66757">roaring_uint32_iterator_advance()</a>.</p>
 
@@ -1095,6 +1096,30 @@ Functions</h2></td></tr>
  faster than roaring_bitmap_xor_many which uses a naive algorithm. Caller is
  responsible for freeing the result.""</p>
 <p><a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *roaring_bitmap_xor_many_heap(uint32_t number, const <a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> **rs); Frees the memory. </p>
+
+</div>
+</div>
+<a id="ac3d8c2fee4e400b089da7d13d596bf2a" name="ac3d8c2fee4e400b089da7d13d596bf2a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac3d8c2fee4e400b089da7d13d596bf2a">&#9670;&#160;</a></span>roaring_bitmap_from_bitset()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> * roaring_bitmap_from_bitset </td>
+          <td>(</td>
+          <td class="paramtype">const bitset_t *</td>          <td class="paramname"><span class="paramname"><em>bitset</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>Create a bitmap from a bitset: the bitmap contains the value i if and only if bit i of the bitset is set. This is the reverse of roaring_bitmap_to_bitset. The bitset is not modified, and the bitmap does not refer to its memory.</p>
+<p><a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r = roaring_bitmap_from_bitset(bitset); // on failure, r is NULL roaring_bitmap_free(r);</p>
+<p>If you have an array of 64-bit words rather than a bitset_t, you can wrap it without copying it. Value 64 * k + i is bit i (that is, words[k] &amp; (UINT64_C(1) &lt;&lt; i)) of words[k]:</p>
+<p>bitset_t view; view.array = words; view.arraysize = n_words; view.capacity = n_words; <a class="el" href="#a946b719adc4b8027b3d4aeeb63c64fbc">roaring_bitmap_t</a> *r = roaring_bitmap_from_bitset(&amp;view);</p>
+<p>Do not call bitset_free on such a view, nor a function that may resize it.</p>
+<p>You may want to call roaring_bitmap_run_optimize on the result if the bitset has long runs of set bits.</p>
+<p>Returns NULL if a memory allocation fails, or if the bitset has a set bit at position 2^32 or beyond, since such a value does not fit in the bitmap. The caller is responsible for freeing the result. </p>
 
 </div>
 </div>
@@ -2630,7 +2655,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#a4b5f51c2a3c015ca56bdeb477d0e84c6">roaring_uint32_iterator_copy</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01275">1275</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01306">1306</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#a4b5f51c2a3c015ca56bdeb477d0e84c6">roaring_uint32_iterator_copy()</a>.</p>
 
@@ -2660,7 +2685,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#a6411fc557537acffd5d584b29f76e5ab">roaring_iterator_create</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01213">1213</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01244">1244</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#a6411fc557537acffd5d584b29f76e5ab">roaring_iterator_create()</a>.</p>
 
@@ -2690,7 +2715,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#aa879e686552e794ad36d33a9eedece3c">roaring_uint32_iterator_free</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01285">1285</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01316">1316</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#aa879e686552e794ad36d33a9eedece3c">roaring_uint32_iterator_free()</a>.</p>
 
@@ -2724,7 +2749,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#a45b84c4acc0a65ebf4fa529ee35b3c70">roaring_iterator_init</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01182">1182</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01213">1213</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#a45b84c4acc0a65ebf4fa529ee35b3c70">roaring_iterator_init()</a>.</p>
 
@@ -2758,7 +2783,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#a1c2a6c8c7381614389c12406aea38f34">roaring_iterator_init_last</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01196">1196</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01227">1227</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#a1c2a6c8c7381614389c12406aea38f34">roaring_iterator_init_last()</a>.</p>
 
@@ -2924,7 +2949,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#a523be4d9d334d99a54385cf1b8492602">roaring_uint32_iterator_move_equalorlarger</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01261">1261</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01292">1292</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#a523be4d9d334d99a54385cf1b8492602">roaring_uint32_iterator_move_equalorlarger()</a>.</p>
 
@@ -2954,7 +2979,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#a5843d31058d4671164e719c1676a5a2a">roaring_uint32_iterator_previous</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01246">1246</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01277">1277</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#a5843d31058d4671164e719c1676a5a2a">roaring_uint32_iterator_previous()</a>.</p>
 
@@ -2993,7 +3018,7 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 <p>DEPRECATED, use <span class="tt"><a class="el" href="#aa7d6e6919e46905bf7e5ddd824f3eb55">roaring_uint32_iterator_read</a></span>. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01305">1305</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../dc/d56/roaring_8h_source.html#l01336">1336</a> of file <a class="el" href="../../dc/d56/roaring_8h_source.html">roaring.h</a>.</p>
 
 <p class="reference">References <a class="el" href="#aa7d6e6919e46905bf7e5ddd824f3eb55">roaring_uint32_iterator_read()</a>.</p>
 
