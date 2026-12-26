@@ -6531,6 +6531,8 @@ static void check_portable_frozen_at_offset(const roaring_bitmap_t *r,
                          roaring_bitmap_get_index(r, x));
         assert_int_equal(roaring_bitmap_intersect_with_range(v, x, x + 30000),
                          roaring_bitmap_intersect_with_range(r, x, x + 30000));
+        assert_int_equal(roaring_bitmap_contains_range(v, x, x + 4000),
+                         roaring_bitmap_contains_range(r, x, x + 4000));
     }
 
     assert_false(roaring_bitmap_intersect(v, w));
@@ -6577,14 +6579,15 @@ static void check_portable_frozen_at_offset(const roaring_bitmap_t *r,
 }
 #endif  // !CROARING_IS_BIG_ENDIAN
 
-// The payloads of a view are at any address, including odd ones. GCC 15 used
-// aligned loads in the loops that exit early, at -O3.
+// The payloads of a view are at any address, including odd ones. With SSE4.1,
+// GCC 15 and 16 used aligned loads in the loops that exit early, at -O3.
 DEFINE_TEST(test_portable_frozen_early_exit_loops) {
 #if !CROARING_IS_BIG_ENDIAN
     roaring_bitmap_t *r = roaring_bitmap_create();
     roaring_bitmap_t *other = roaring_bitmap_create();
     // Bitset containers with long gaps at the start and at the end.
     for (uint32_t i = 40000; i < 60000; i += 2) roaring_bitmap_add(r, i);
+    roaring_bitmap_add_range(r, 45000, 55000);
     for (uint32_t i = 0; i < 20000; i += 2) roaring_bitmap_add(other, i);
     // Array containers with fewer than 16 values, then a larger one.
     for (uint32_t i = 0; i < 15; i++) {

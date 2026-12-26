@@ -309,7 +309,7 @@ roaring_container_iterator_t container_init_iterator(const container_t *c,
             const bitset_container_t *bc = const_CAST_bitset(c);
             uint32_t wordindex = 0;
             uint64_t word;
-            while ((word = bc->words[wordindex]) == 0) {
+            while ((word = croaring_loadu_u64(bc->words + wordindex)) == 0) {
                 wordindex++;
             }
             // word is non-zero
@@ -349,7 +349,7 @@ roaring_container_iterator_t container_init_iterator_last(const container_t *c,
             const bitset_container_t *bc = const_CAST_bitset(c);
             uint32_t wordindex = BITSET_CONTAINER_SIZE_IN_WORDS - 1;
             uint64_t word;
-            while ((word = bc->words[wordindex]) == 0) {
+            while ((word = croaring_loadu_u64(bc->words + wordindex)) == 0) {
                 wordindex--;
             }
             // word is non-zero
@@ -384,6 +384,7 @@ roaring_container_iterator_t container_init_iterator_last(const container_t *c,
     }
 }
 
+CROARING_ALLOW_UNALIGNED
 bool container_iterator_lower_bound(const container_t *c, uint8_t typecode,
                                     roaring_container_iterator_t *it,
                                     uint16_t *value_out, uint16_t val) {

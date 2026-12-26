@@ -1,0 +1,37 @@
+name: Ubuntu-x86-64-v2-CI
+
+'on':
+  - push
+  - pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    # Some Linux distributions build for x86-64-v2 by default. With SSE4.1, GCC
+    # 15 and 16 vectorize loops that exit early at -O3, and assume that pointers
+    # are aligned. Portable frozen views have unaligned payloads.
+    name: ubuntu-gcc${{ matrix.gcc }}-x86-64-v2${{ matrix.name }}
+    runs-on: ubuntu-latest
+    container: gcc:${{ matrix.gcc }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { gcc: 15, name: '', options: '' }
+          - { gcc: 15, name: -no-x64, options: -DROARING_DISABLE_X64=ON }
+          - { gcc: 16, name: '', options: '' }
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install CMake
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake
+      - name: Build and Test
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2 -DENABLE_ROARING_TESTS=ON -DROARING_UNSAFE_FROZEN_TESTS=ON ${{ matrix.options }}
+          cmake --build build -j 4
+          ctest --test-dir build --output-on-failure -j 4
