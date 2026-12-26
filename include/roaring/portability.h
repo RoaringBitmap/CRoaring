@@ -433,8 +433,9 @@ static inline int roaring_hamming(uint64_t x) {
 
 // Read a value at any address. CROARING_ALLOW_UNALIGNED only silences the
 // sanitizer: the compiler may still assume that a uint16_t * or uint64_t * is
-// aligned. GCC 15 does when it vectorizes loops that exit early, and it then
-// uses instructions that fault with other addresses. Such loops must use these
+// aligned. GCC 15 and 16 do when they vectorize loops that exit early, which
+// requires SSE4.1 (e.g., -march=x86-64-v2, the default on some systems), and
+// use instructions that fault with other addresses. Such loops must use these
 // functions if they read the content of a container, since it may be in a
 // buffer (see roaring_bitmap_portable_deserialize_frozen).
 inline uint16_t croaring_loadu_u16(const void *p) {
