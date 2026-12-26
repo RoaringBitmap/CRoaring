@@ -941,6 +941,19 @@ bitset_free(bitset);
 roaring_bitmap_free(r1);
 ```
 
+Conversely, you can create a Roaring bitmap from a conventional bitset:
+
+```C
+bitset_t *b = bitset_create();
+bitset_set(b, 10);
+bitset_set(b, 100000);
+roaring_bitmap_t *r = roaring_bitmap_from_bitset(b);
+// r is NULL if a memory allocation failed, or if a value does not fit in 32 bits.
+assert(roaring_bitmap_contains(r, 100000));
+bitset_free(b); // r remains valid
+roaring_bitmap_free(r);
+```
+
 You should be aware that a convention bitset (`bitset_t *`) may use much more
 memory than a Roaring bitmap in some cases. You should run benchmarks to determine
 whether the conversion to a bitset has performance benefits in your case.

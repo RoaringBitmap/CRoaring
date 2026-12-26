@@ -601,6 +601,37 @@ void roaring_bitmap_to_uint32_array(const roaring_bitmap_t *r, uint32_t *ans);
 bool roaring_bitmap_to_bitset(const roaring_bitmap_t *r, bitset_t *bitset);
 
 /**
+ * Create a bitmap from a bitset: the bitmap contains the value i if and only
+ * if bit i of the bitset is set. This is the reverse of
+ * roaring_bitmap_to_bitset. The bitset is not modified, and the bitmap does not
+ * refer to its memory.
+ *
+ *   roaring_bitmap_t *r = roaring_bitmap_from_bitset(bitset);
+ *   // on failure, r is NULL
+ *   roaring_bitmap_free(r);
+ *
+ * If you have an array of 64-bit words rather than a bitset_t, you can wrap it
+ * without copying it. Value 64 * k + i is bit i (that is,
+ * words[k] & (UINT64_C(1) << i)) of words[k]:
+ *
+ *   bitset_t view;
+ *   view.array = words;
+ *   view.arraysize = n_words;
+ *   view.capacity = n_words;
+ *   roaring_bitmap_t *r = roaring_bitmap_from_bitset(&view);
+ *
+ * Do not call bitset_free on such a view, nor a function that may resize it.
+ *
+ * You may want to call roaring_bitmap_run_optimize on the result if the bitset
+ * has long runs of set bits.
+ *
+ * Returns NULL if a memory allocation fails, or if the bitset has a set bit at
+ * position 2^32 or beyond, since such a value does not fit in the bitmap.
+ * The caller is responsible for freeing the result.
+ */
+roaring_bitmap_t *roaring_bitmap_from_bitset(const bitset_t *bitset);
+
+/**
  * Writes the values of the bitmap in a range of 64-bit words, from
  * 64 * first_word (included) to 64 * (first_word + n_words) (excluded), as a
  * bitset in `words`: value 64 * (first_word + k) + i, if present, sets bit i

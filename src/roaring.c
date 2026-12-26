@@ -3819,6 +3819,79 @@ bool roaring_bitmap_to_bitset(const roaring_bitmap_t *r, bitset_t *bitset) {
     return true;
 }
 
+// Creates the container holding the values of a non-empty chunk of
+// BITSET_CONTAINER_SIZE_IN_WORDS words. Returns NULL if an allocation fails.
+static container_t *container_from_words(const uint64_t *words,
+                                         int32_t cardinality,
+                                         uint8_t *typecode) {
+    if (cardinality == (1 << 16)) {
+        *typecode = RUN_CONTAINER_TYPE;
+        return run_container_create_range(0, 1 << 16);
+    }
+    if (cardinality <= DEFAULT_MAX_SIZE) {
+        // A read-only view, so that we do not copy the words.
+        bitset_container_t view;
+        view.cardinality = cardinality;
+        view.words = (uint64_t *)words;
+        *typecode = ARRAY_CONTAINER_TYPE;
+        return array_container_from_bitset(&view);
+    }
+    *typecode = BITSET_CONTAINER_TYPE;
+    bitset_container_t *result = bitset_container_create_uninitialized();
+    if (result == NULL) {
+        return NULL;
+    }
+    memcpy(result->words, words,
+           BITSET_CONTAINER_SIZE_IN_WORDS * sizeof(uint64_t));
+    result->cardinality = cardinality;
+    return result;
+}
+
+roaring_bitmap_t *roaring_bitmap_from_bitset(const bitset_t *bitset) {
+    const size_t max_words = (size_t)1 << 26;  // 2^32 / 64
+    size_t n_words = bitset->arraysize;
+    for (; n_words > max_words; n_words--) {
+        if (bitset->array[n_words - 1] != 0) {
+            return NULL;  // the value does not fit in 32 bits
+        }
+    }
+    roaring_bitmap_t *answer = roaring_bitmap_create();
+    if (answer == NULL) {
+        return NULL;
+    }
+    roaring_array_t *ra = &answer->high_low_container;
+    uint64_t last_chunk[BITSET_CONTAINER_SIZE_IN_WORDS];
+    for (size_t pos = 0; pos < n_words; pos += BITSET_CONTAINER_SIZE_IN_WORDS) {
+        const uint64_t *words = bitset->array + pos;
+        if (n_words - pos < BITSET_CONTAINER_SIZE_IN_WORDS) {
+            // The last chunk is incomplete: pad it with zeros.
+            memset(last_chunk, 0, sizeof(last_chunk));
+            memcpy(last_chunk, words, (n_words - pos) * sizeof(uint64_t));
+            words = last_chunk;
+        }
+        bitset_container_t view;
+        view.cardinality = BITSET_UNKNOWN_CARDINALITY;
+        view.words = (uint64_t *)words;
+        const int32_t cardinality = bitset_container_compute_cardinality(&view);
+        if (cardinality == 0) {
+            continue;
+        }
+        uint8_t typecode;
+        // ra_append does not report allocation failures: make room first.
+        container_t *c =
+            extend_array(ra, 1)
+                ? container_from_words(words, cardinality, &typecode)
+                : NULL;
+        if (c == NULL) {
+            roaring_bitmap_free(answer);
+            return NULL;
+        }
+        ra_append(ra, (uint16_t)(pos / BITSET_CONTAINER_SIZE_IN_WORDS), c,
+                  typecode);
+    }
+    return answer;
+}
+
 #ifdef __cplusplus
 }
 }
