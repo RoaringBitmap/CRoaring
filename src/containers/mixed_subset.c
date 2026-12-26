@@ -130,7 +130,7 @@ bool bitset_container_is_subset_run(const bitset_container_t* container1,
         // terminated iterating on the run containers, check that rest of bitset
         // is empty
         for (; i_bitset < BITSET_CONTAINER_SIZE_IN_WORDS; i_bitset++) {
-            if (container1->words[i_bitset] != 0) {
+            if (croaring_loadu_u64(container1->words + i_bitset) != 0) {
                 return false;
             }
         }

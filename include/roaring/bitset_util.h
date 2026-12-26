@@ -94,7 +94,7 @@ static inline bool bitset_lenrange_empty(const uint64_t *words, uint32_t start,
         return false;
     }
     for (uint32_t i = firstword + 1; i < endword; i++) {
-        if (words[i] != 0) {
+        if (croaring_loadu_u64(words + i) != 0) {
             return false;
         }
     }

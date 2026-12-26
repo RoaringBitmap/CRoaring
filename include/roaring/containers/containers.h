@@ -2531,7 +2531,7 @@ inline bool container_iterator_next(const container_t *c, uint8_t typecode,
             while (word == 0 &&
                    (wordindex + 1 < BITSET_CONTAINER_SIZE_IN_WORDS)) {
                 wordindex++;
-                word = bc->words[wordindex];
+                word = croaring_loadu_u64(bc->words + wordindex);
             }
             if (word != 0) {
                 it->index = wordindex * 64 + roaring_trailing_zeroes(word);
@@ -2596,7 +2596,7 @@ inline bool container_iterator_prev(const container_t *c, uint8_t typecode,
                 bc->words[wordindex] & (UINT64_MAX >> (63 - (it->index % 64)));
 
             while (word == 0 && --wordindex >= 0) {
-                word = bc->words[wordindex];
+                word = croaring_loadu_u64(bc->words + wordindex);
             }
             if (word == 0) {
                 return false;

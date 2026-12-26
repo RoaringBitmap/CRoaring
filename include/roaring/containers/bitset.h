@@ -228,7 +228,7 @@ static inline bool bitset_container_get_range(const bitset_container_t *bitset,
 
     for (uint32_t i = start + 1;
          (i < BITSET_CONTAINER_SIZE_IN_WORDS) && (i < end); ++i) {
-        if (bitset->words[i] != UINT64_C(0xFFFFFFFFFFFFFFFF)) return false;
+        if (croaring_loadu_u64(bitset->words + i) != UINT64_MAX) return false;
     }
 
     return true;
@@ -275,7 +275,7 @@ int bitset_container_compute_cardinality(const bitset_container_t *bitset);
 static inline bool bitset_container_empty(const bitset_container_t *bitset) {
     if (bitset->cardinality == BITSET_UNKNOWN_CARDINALITY) {
         for (int i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; i++) {
-            if ((bitset->words[i]) != 0) return false;
+            if (croaring_loadu_u64(bitset->words + i) != 0) return false;
         }
         return true;
     }
