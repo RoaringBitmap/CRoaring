@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"dc/d56/roaring_8h.html#af7541cac2ee1ae9372082aa30e08eda3":[31,0,0,0,0,128],
 "dc/d56/roaring_8h.html#af85d814ca8a6cd369905f629922c1c98":[31,0,0,0,0,10],
 "dc/d56/roaring_8h_source.html":[31,0,0,0,0],
 "dd/d7a/structroaring__bitmap__s.html":[30,0,3],
