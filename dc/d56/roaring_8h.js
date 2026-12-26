@@ -72,6 +72,7 @@ var roaring_8h =
     [ "roaring_bitmap_portable_deserialize_frozen", "dc/d56/roaring_8h.html#a4b7977cd7ad75c9dba0f9191e72761d5", null ],
     [ "roaring_bitmap_portable_deserialize_safe", "dc/d56/roaring_8h.html#a728aebc73dd5010e4041ea40d8c7faf8", null ],
     [ "roaring_bitmap_portable_deserialize_size", "dc/d56/roaring_8h.html#a1136ca5cea06c428356cd24a8c423a74", null ],
+    [ "roaring_bitmap_portable_or_inplace", "dc/d56/roaring_8h.html#a49fbc4fe3b94f454681c2d7e6b2101dd", null ],
     [ "roaring_bitmap_portable_serialize", "dc/d56/roaring_8h.html#a14ca6fb130b35a5497f2b1e463bda66d", null ],
     [ "roaring_bitmap_portable_size_in_bytes", "dc/d56/roaring_8h.html#a9e01791b047756c2e31f27b58531968c", null ],
     [ "roaring_bitmap_printf", "dc/d56/roaring_8h.html#aeb2bce70178e0d7ba0096eb96beed660", null ],
