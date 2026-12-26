@@ -3466,6 +3466,11 @@ size_t roaring64_bitmap_portable_or_inplace(roaring64_bitmap_t *r,
     return portable_inplace64(r, buf, maxbytes, roaring64_bitmap_or_inplace);
 }
 
+size_t roaring64_bitmap_portable_and_inplace(roaring64_bitmap_t *r,
+                                             const char *buf, size_t maxbytes) {
+    return portable_inplace64(r, buf, maxbytes, roaring64_bitmap_and_inplace);
+}
+
 bool roaring64_bitmap_iterate(const roaring64_bitmap_t *r,
                               roaring_iterator64 iterator, void *ptr) {
     art_iterator_t it = art_init_iterator((art_t *)&r->art, /*first=*/true);
