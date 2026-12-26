@@ -195,6 +195,7 @@ Functions</h2></td></tr>
 <tr class="memitem:afa4e94682da0c32f6a38e7faf88243e3" id="r_afa4e94682da0c32f6a38e7faf88243e3"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afa4e94682da0c32f6a38e7faf88243e3">roaring64_bitmap_portable_deserialize_frozen</a> (const char *buf, size_t maxbytes)</td></tr>
 <tr class="memitem:a7fe6212278185791116350a80c2b91d0" id="r_a7fe6212278185791116350a80c2b91d0"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7fe6212278185791116350a80c2b91d0">roaring64_bitmap_portable_or_inplace</a> (<a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *r, const char *buf, size_t maxbytes)</td></tr>
 <tr class="memitem:a5c36b9c243ade39cc55d1e38858294be" id="r_a5c36b9c243ade39cc55d1e38858294be"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5c36b9c243ade39cc55d1e38858294be">roaring64_bitmap_portable_and_inplace</a> (<a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *r, const char *buf, size_t maxbytes)</td></tr>
+<tr class="memitem:abf6ed90bde60365f5a0e9b4a7f5b6261" id="r_abf6ed90bde60365f5a0e9b4a7f5b6261"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abf6ed90bde60365f5a0e9b4a7f5b6261">roaring64_bitmap_portable_andnot_inplace</a> (<a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *r, const char *buf, size_t maxbytes)</td></tr>
 <tr class="memitem:a025b8fdf85a43e843ba8c6cb4f543188" id="r_a025b8fdf85a43e843ba8c6cb4f543188"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a025b8fdf85a43e843ba8c6cb4f543188">roaring64_bitmap_frozen_size_in_bytes</a> (const <a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *r)</td></tr>
 <tr class="memitem:a9ab1ba20d1f5de72ddf8af5dec288a99" id="r_a9ab1ba20d1f5de72ddf8af5dec288a99"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9ab1ba20d1f5de72ddf8af5dec288a99">roaring64_bitmap_frozen_serialize</a> (const <a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *r, char *buf)</td></tr>
 <tr class="memitem:a6050b87890c1b8e976a32173b494a6e0" id="r_a6050b87890c1b8e976a32173b494a6e0"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6050b87890c1b8e976a32173b494a6e0">roaring64_bitmap_frozen_view</a> (const char *buf, size_t maxbytes)</td></tr>
@@ -1509,6 +1510,33 @@ min</span>. Areas outside the range are passed through unchanged. </p>
 
 </div>
 </div>
+<a id="abf6ed90bde60365f5a0e9b4a7f5b6261" name="abf6ed90bde60365f5a0e9b4a7f5b6261"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abf6ed90bde60365f5a0e9b4a7f5b6261">&#9670;&#160;</a></span>roaring64_bitmap_portable_andnot_inplace()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">size_t roaring64_bitmap_portable_andnot_inplace </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a8c5f0692fea8689552a0c13013fbac8c">roaring64_bitmap_t</a> *</td>          <td class="paramname"><span class="paramname"><em>r</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const char *</td>          <td class="paramname"><span class="paramname"><em>buf</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>maxbytes</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<p>In-place version of <span class="tt"><a class="el" href="#a54a331ddc671e959d6e5d196236fc293">roaring64_bitmap_andnot</a></span> where the second bitmap is serialized in the portable format. It modifies <span class="tt">r</span>. See <span class="tt"><a class="el" href="#a7fe6212278185791116350a80c2b91d0">roaring64_bitmap_portable_or_inplace()</a></span>: the accepted inputs, the returned value and the guarantees are the same. </p>
+
+</div>
+</div>
 <a id="afa4e94682da0c32f6a38e7faf88243e3" name="afa4e94682da0c32f6a38e7faf88243e3"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#afa4e94682da0c32f6a38e7faf88243e3">&#9670;&#160;</a></span>roaring64_bitmap_portable_deserialize_frozen()</h2>
 
@@ -2244,7 +2272,7 @@ min</span>. Areas outside the range are passed through unchanged. </p>
 <p>Returns true if the iterator currently points to a value. If so, calling <span class="tt"><a class="el" href="#a3407daef6cf818a628ae387a2506a1fb">roaring64_iterator_value()</a></span> returns the value.</p>
 <p>A pointer to a structure, suitably converted, points to its initial member (C17 6.7.2.1p15), and <span class="tt"><a class="el" href="#a899dc8c28f6f90e543ca838aef5e388d">roaring64_iterator_public_t</a></span> is the initial member of <span class="tt"><a class="el" href="#a67980556db783643a6ccf7d71e1ed698">roaring64_iterator_t</a></span>, so this reads the field directly. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d01/roaring64_8h_source.html#l00874">874</a> of file <a class="el" href="../../d8/d01/roaring64_8h_source.html">roaring64.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d01/roaring64_8h_source.html#l00884">884</a> of file <a class="el" href="../../d8/d01/roaring64_8h_source.html">roaring64.h</a>.</p>
 
 </div>
 </div>
@@ -2482,7 +2510,7 @@ min</span>. Areas outside the range are passed through unchanged. </p>
 </div><div class="memdoc">
 <p>Returns the value the iterator currently points to. Should only be called if <span class="tt"><a class="el" href="#a9d4b959bbe9f9cdb4159f8d2c9d4ec65">roaring64_iterator_has_value()</a></span> returns true. </p>
 
-<p class="definition">Definition at line <a class="el" href="../../d8/d01/roaring64_8h_source.html#l00882">882</a> of file <a class="el" href="../../d8/d01/roaring64_8h_source.html">roaring64.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="../../d8/d01/roaring64_8h_source.html#l00892">892</a> of file <a class="el" href="../../d8/d01/roaring64_8h_source.html">roaring64.h</a>.</p>
 
 </div>
 </div>
