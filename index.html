@@ -279,7 +279,7 @@ The C API</h2>
 <div class="ttc" id="aroaring_8h_html_adfb882359d1d5219449bdb40ef5e67e4"><div class="ttname"><a href="dc/d56/roaring_8h.html#adfb882359d1d5219449bdb40ef5e67e4">roaring_bitmap_from</a></div><div class="ttdeci">#define roaring_bitmap_from(...)</div><div class="ttdef"><b>Definition</b> <a href="dc/d56/roaring_8h_source.html#l00182">roaring.h:182</a></div></div>
 <div class="ttc" id="aroaring_8h_html_aec401e111190871fb95faaa0e4d66757"><div class="ttname"><a href="dc/d56/roaring_8h.html#aec401e111190871fb95faaa0e4d66757">roaring_uint32_iterator_advance</a></div><div class="ttdeci">bool roaring_uint32_iterator_advance(roaring_uint32_iterator_t *it)</div></div>
 <div class="ttc" id="aroaring_8h_html_af85d814ca8a6cd369905f629922c1c98"><div class="ttname"><a href="dc/d56/roaring_8h.html#af85d814ca8a6cd369905f629922c1c98">roaring_bitmap_add</a></div><div class="ttdeci">void roaring_bitmap_add(roaring_bitmap_t *r, uint32_t x)</div></div>
-<div class="ttc" id="astructroaring__uint32__iterator__s_html_a99e95f8cbd08320c6ac27b1569ca6bb4"><div class="ttname"><a href="da/d27/structroaring__uint32__iterator__s.html#a99e95f8cbd08320c6ac27b1569ca6bb4">roaring_uint32_iterator_s::has_value</a></div><div class="ttdeci">bool has_value</div><div class="ttdef"><b>Definition</b> <a href="dc/d56/roaring_8h_source.html#l01231">roaring.h:1231</a></div></div>
+<div class="ttc" id="astructroaring__uint32__iterator__s_html_a99e95f8cbd08320c6ac27b1569ca6bb4"><div class="ttname"><a href="da/d27/structroaring__uint32__iterator__s.html#a99e95f8cbd08320c6ac27b1569ca6bb4">roaring_uint32_iterator_s::has_value</a></div><div class="ttdeci">bool has_value</div><div class="ttdef"><b>Definition</b> <a href="dc/d56/roaring_8h_source.html#l01240">roaring.h:1240</a></div></div>
 </div><!-- fragment --><h2 class="doxsection"><a class="anchor" id="autotoc_md8"></a>
 The C++ API</h2>
 <p>The C++ classes (<span class="tt">roaring::Roaring</span>, <span class="tt">roaring::Roaring64Map</span>, and <span class="tt">roaring::Roaring64</span>) wrap the C API and manage memory for you: the destructor frees the bitmap, and set operations are exposed as operators (<span class="tt">&amp;</span>, <span class="tt">|</span>, <span class="tt">^</span>, <span class="tt">-</span>). No explicit <span class="tt">free</span> is required.</p>
@@ -465,6 +465,7 @@ Serialization and Deserialization</h2>
 <li><span class="tt">size_t <a class="el" href="dc/d56/roaring_8h.html#a1136ca5cea06c428356cd24a8c423a74">roaring_bitmap_portable_deserialize_size(const char *buf, size_t maxbytes)</a>;</span> Get the size of a serialized 32-bit bitmap (returns 0 if invalid).</li>
 <li><span class="tt">size_t <a class="el" href="dc/d56/roaring_8h.html#a49fbc4fe3b94f454681c2d7e6b2101dd">roaring_bitmap_portable_or_inplace(roaring_bitmap_t *r, const char *buf, size_t maxbytes)</a>;</span> In-place union of a 32-bit bitmap with a serialized one, without creating a second bitmap (except on big-endian systems, and on systems that may not support unaligned reads, where a temporary bitmap is created). Safe with untrusted data: the content is validated, and the function returns 0 and leaves <span class="tt">r</span> unchanged if it is invalid. Otherwise, it returns the number of bytes read.</li>
 <li><span class="tt">size_t <a class="el" href="dc/d56/roaring_8h.html#a8784c6d3e0e01b0fe160604e8fa7afea">roaring_bitmap_portable_and_inplace(roaring_bitmap_t *r, const char *buf, size_t maxbytes)</a>;</span> In-place intersection of a 32-bit bitmap with a serialized one, like <span class="tt"><a class="el" href="dc/d56/roaring_8h.html#a49fbc4fe3b94f454681c2d7e6b2101dd">roaring_bitmap_portable_or_inplace</a></span>.</li>
+<li><span class="tt">size_t <a class="el" href="dc/d56/roaring_8h.html#ab914ec9e91262321738a25b7cad97845">roaring_bitmap_portable_andnot_inplace(roaring_bitmap_t *r, const char *buf, size_t maxbytes)</a>;</span> In-place difference between a 32-bit bitmap and a serialized one, like <span class="tt"><a class="el" href="dc/d56/roaring_8h.html#a49fbc4fe3b94f454681c2d7e6b2101dd">roaring_bitmap_portable_or_inplace</a></span>.</li>
 <li><span class="tt">size_t <a class="el" href="d8/d01/roaring64_8h.html#a9a5113340fea367d4f4b265843faaf75">roaring64_bitmap_portable_deserialize_size(const char *buf, size_t maxbytes)</a>;</span> Get the size of a serialized 64-bit bitmap (returns 0 if invalid).</li>
 </ul>
 <h2 class="doxsection"><a class="anchor" id="autotoc_md21"></a>
@@ -600,6 +601,10 @@ Serialization and Deserialization</h2>
 </li>
 <li><span class="tt">size_t Roaring::portableAndInplace(const char* buf, size_t maxbytes)</span><ul>
 <li>In-place intersection with a serialized bitmap, like <span class="tt">portableOrInplace</span>.</li>
+</ul>
+</li>
+<li><span class="tt">size_t Roaring::portableAndnotInplace(const char* buf, size_t maxbytes)</span><ul>
+<li>In-place difference with a serialized bitmap, like <span class="tt">portableOrInplace</span>.</li>
 </ul>
 </li>
 </ul>
