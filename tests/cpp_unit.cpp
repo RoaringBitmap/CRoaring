@@ -1661,6 +1661,7 @@ DEFINE_TEST(test_cpp_portable_inplace) {
     check_portable_inplace(&Roaring::portableAndInplace, &Roaring::operator&=);
     check_portable_inplace(&Roaring::portableAndnotInplace,
                            &Roaring::operator-=);
+    check_portable_inplace(&Roaring::portableXorInplace, &Roaring::operator^=);
 }
 
 DEFINE_TEST(test_cpp_frozen) {
