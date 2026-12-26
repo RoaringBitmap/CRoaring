@@ -1,5 +1,6 @@
 var NAVTREEINDEX1 =
 {
+"dd/d7a/structroaring__bitmap__s.html#acf42856216e3a50da302ef1c34269d19":[30,0,3,0],
 "df/dce/structroaring64__bulk__context__s.html":[30,0,0],
 "df/dce/structroaring64__bulk__context__s.html#a3dad528d3cc158f622898442e311044b":[30,0,0,0],
 "df/dce/structroaring64__bulk__context__s.html#ac1c1e04fc8ac939eabee19b5ab0c992f":[30,0,0,1],
