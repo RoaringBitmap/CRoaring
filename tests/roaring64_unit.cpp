@@ -13,6 +13,7 @@
 #include "test_memory_hook.h"
 
 using namespace roaring::api;
+using namespace roaring::internal;  // e.g. ARRAY_CONTAINER_TYPE
 
 static unsigned int seed = 123456789;
 static const int OUR_RAND_MAX = (1 << 30) - 1;
