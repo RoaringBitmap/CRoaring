@@ -31,8 +31,9 @@ jobs:
           ctest --test-dir build --output-on-failure -R '^(cpp_.*|art_unit|roaring64_.*)$'
       - name: Build and Test as a single C++ file
         run: |
-          mkdir single && cd single
-          ../amalgamation.sh
+          mkdir single
+          ./amalgamation.sh single
+          cd single
           ${{ matrix.cxx }} -x c++ -std=c++11 -O3 -c roaring.c -o roaring.o
           ${{ matrix.cxx }} -std=c++11 -O3 amalgamation_demo.cpp roaring.o -o demo
           ./demo
