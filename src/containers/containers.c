@@ -882,6 +882,7 @@ bool container_iterator_skip(const container_t *c, uint8_t typecode,
     return has_value;
 }
 
+CROARING_ALLOW_UNALIGNED
 bool container_iterator_skip_backward(const container_t *c, uint8_t typecode,
                                       roaring_container_iterator_t *it,
                                       uint32_t skip_count,
@@ -985,6 +986,7 @@ bool container_iterator_skip_backward(const container_t *c, uint8_t typecode,
     return has_value;
 }
 
+CROARING_ALLOW_UNALIGNED
 uint16_t container_iterator_find_run_end(const container_t *c, uint8_t typecode,
                                          roaring_container_iterator_t *it,
                                          uint16_t *value, bool *has_more) {
@@ -1069,6 +1071,7 @@ uint16_t container_iterator_find_run_end(const container_t *c, uint8_t typecode,
     }
 }
 
+CROARING_ALLOW_UNALIGNED
 uint16_t container_iterator_find_run_start(const container_t *c,
                                            uint8_t typecode,
                                            roaring_container_iterator_t *it,

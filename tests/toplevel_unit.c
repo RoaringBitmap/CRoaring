@@ -6568,6 +6568,32 @@ static void check_portable_frozen_at_offset(const roaring_bitmap_t *r,
     assert_int_equal(roaring_uint32_iterator_read(it, read, (uint32_t)card),
                      card);
     assert_memory_equal(read, values, card * sizeof(uint32_t));
+
+    // Backward by skips, and by ranges in both directions.
+    roaring_iterator_init_last(v, it);
+    for (uint64_t i = card - 1; i >= 777; i -= 777) {
+        assert_int_equal(roaring_uint32_iterator_skip_backward(it, 777), 777);
+        assert_true(it->has_value);
+        assert_int_equal(it->current_value, values[i - 777]);
+    }
+    roaring_uint32_range_closed_t range;
+    uint64_t position = 0;
+    roaring_iterator_init(v, it);
+    while (roaring_uint32_iterator_read_ranges(it, &range, 1) == 1) {
+        assert_int_equal(range.min, values[position]);
+        position += range.max - range.min;
+        assert_int_equal(range.max, values[position]);
+        position++;
+    }
+    assert_int_equal(position, card);
+    roaring_iterator_init_last(v, it);
+    while (roaring_uint32_iterator_read_prev_ranges(it, &range, 1) == 1) {
+        position--;
+        assert_int_equal(range.max, values[position]);
+        position -= range.max - range.min;
+        assert_int_equal(range.min, values[position]);
+    }
+    assert_int_equal(position, 0);
     roaring_uint32_iterator_free(it);
 
     free(read);
