@@ -354,6 +354,15 @@ DEFINE_TEST(select_overflow_test) {
     bitset_container_free(b);
 }
 
+// Position, in the words of a bitset, of the byte that contains the value.
+static int byte_of_value(int value) {
+#if CROARING_IS_BIG_ENDIAN
+    return (value / 8) ^ 7;
+#else
+    return value / 8;
+#endif
+}
+
 DEFINE_TEST(min_max_test) {
     bitset_container_t* B = bitset_container_create();
     assert_non_null(B);
@@ -373,6 +382,31 @@ DEFINE_TEST(min_max_test) {
     bitset_container_add(B, 65535);
     assert_int_equal(bitset_container_maximum(B), 65535);
     bitset_container_free(B);
+
+    // One value in each word, and a second value at some distance, with words
+    // at any address
+    const size_t size = BITSET_CONTAINER_SIZE_IN_WORDS * sizeof(uint64_t);
+    char* buffer = (char*)malloc(size + 16);
+    assert_non_null(buffer);
+    for (int offset = 0; offset < 16; offset += 3) {
+        bitset_container_t view;
+        view.cardinality = 2;
+        view.words = (uint64_t*)(buffer + offset);
+        memset(buffer, 0xff, size + 16);
+        memset(buffer + offset, 0, size);
+        for (int low = 0; low < 65536; low += 61) {
+            for (int gap = 0; low + gap < 65536; gap = gap * 7 + 1) {
+                const int high = low + gap;
+                buffer[offset + byte_of_value(low)] |= (char)(1 << (low % 8));
+                buffer[offset + byte_of_value(high)] |= (char)(1 << (high % 8));
+                assert_int_equal(bitset_container_minimum(&view), low);
+                assert_int_equal(bitset_container_maximum(&view), high);
+                buffer[offset + byte_of_value(low)] = 0;
+                buffer[offset + byte_of_value(high)] = 0;
+            }
+        }
+    }
+    free(buffer);
 }
 
 static uint64_t runs_test_rng(uint64_t* rng_state) {

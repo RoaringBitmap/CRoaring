@@ -1427,30 +1427,57 @@ bool bitset_container_select(const bitset_container_t *container,
 }
 
 
+/* Whether the 8 words are zero: one test for 8 words is faster than 8 tests, and
+ * compilers can vectorize it. */
+CROARING_ALLOW_UNALIGNED
+static inline bool bitset_empty_block(const uint64_t *words) {
+    uint64_t any = 0;
+    for (int k = 0; k < 8; k++) {
+        any |= croaring_loadu_u64(words + k);
+    }
+    return any == 0;
+}
+
 /* Returns the smallest value (assumes not empty) */
 CROARING_ALLOW_UNALIGNED
 uint16_t bitset_container_minimum(const bitset_container_t *container) {
-  for (int32_t i = 0; i < BITSET_CONTAINER_SIZE_IN_WORDS; ++i ) {
-    uint64_t w = croaring_loadu_u64(container->words + i);
-    if (w != 0) {
-      int r = roaring_trailing_zeroes(w);
-      return r + i * 64;
+    const uint64_t *words = container->words;
+    int32_t i = 0;
+    // Often, the first word is not empty.
+    if (croaring_loadu_u64(words) == 0) {
+        while (i < BITSET_CONTAINER_SIZE_IN_WORDS &&
+               bitset_empty_block(words + i)) {
+            i += 8;
+        }
     }
-  }
-  return UINT16_MAX;
+    for (; i < BITSET_CONTAINER_SIZE_IN_WORDS; ++i) {
+        uint64_t w = croaring_loadu_u64(words + i);
+        if (w != 0) {
+            return (uint16_t)(i * 64 + roaring_trailing_zeroes(w));
+        }
+    }
+    return UINT16_MAX;
 }
 
 /* Returns the largest value (assumes not empty) */
 CROARING_ALLOW_UNALIGNED
 uint16_t bitset_container_maximum(const bitset_container_t *container) {
-  for (int32_t i = BITSET_CONTAINER_SIZE_IN_WORDS - 1; i >= 0; --i ) {
-    uint64_t w = croaring_loadu_u64(container->words + i);
-    if (w != 0) {
-      int r = roaring_leading_zeroes(w);
-      return i * 64 + 63  - r;
+    const uint64_t *words = container->words;
+    int32_t i = BITSET_CONTAINER_SIZE_IN_WORDS;  // the words from i are empty
+    // Often, the last word is not empty.
+    if (croaring_loadu_u64(words + i - 1) == 0) {
+        while (i > 0 && bitset_empty_block(words + i - 8)) {
+            i -= 8;
+        }
     }
-  }
-  return 0;
+    while (i > 0) {
+        --i;
+        uint64_t w = croaring_loadu_u64(words + i);
+        if (w != 0) {
+            return (uint16_t)(i * 64 + 63 - roaring_leading_zeroes(w));
+        }
+    }
+    return 0;
 }
 
 /* Returns the number of values equal or smaller than x */
