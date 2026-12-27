@@ -1,0 +1,38 @@
+name: Ubuntu-C-As-CPP-CI
+
+'on':
+  - push
+  - pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    # Some projects compile the library as C++ (e.g., roaring-node).
+    name: ubuntu-${{ matrix.cxx }}-c-as-cpp
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cc: gcc, cxx: g++ }
+          - { cc: clang, cxx: clang++ }
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and Test
+        # The C tests are not included: they need the inline functions, which
+        # are not in the library when it is compiled as C++.
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DROARING_BUILD_C_AS_CPP=ON -DENABLE_ROARING_TESTS=ON
+          cmake --build build -j 4 --target cpp_unit cpp_random_unit cpp_roaring64_unit cpp_example1 cpp_example2 cpp_readme_example art_unit roaring64_unit roaring64_serialization
+          ctest --test-dir build --output-on-failure -R '^(cpp_.*|art_unit|roaring64_.*)$'
+      - name: Build and Test as a single C++ file
+        run: |
+          mkdir single && cd single
+          ../amalgamation.sh
+          ${{ matrix.cxx }} -x c++ -std=c++11 -O3 -c roaring.c -o roaring.o
+          ${{ matrix.cxx }} -std=c++11 -O3 amalgamation_demo.cpp roaring.o -o demo
+          ./demo
