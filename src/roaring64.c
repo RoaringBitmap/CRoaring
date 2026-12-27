@@ -3696,7 +3696,7 @@ bool roaring64_iterator_advance(roaring64_iterator_t *it) {
             if (++wi >= BITSET_CONTAINER_SIZE_IN_WORDS) {
                 return roaring64_iterator_next_leaf(it);
             }
-            word = it->fast_words[wi];
+            word = croaring_loadu_u64(it->fast_words + wi);
             it->fast_wordindex = wi;
         }
         uint32_t index = wi * 64 + (uint32_t)roaring_trailing_zeroes(word);

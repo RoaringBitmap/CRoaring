@@ -2517,6 +2517,97 @@ DEFINE_TEST(test_portable_deserialize_frozen_unaligned) {
 #endif
 }
 
+// The iterators read the payloads directly, in both directions.
+DEFINE_TEST(test_portable_deserialize_frozen_unaligned_iterator) {
+#if !CROARING_IS_BIG_ENDIAN
+    std::vector<uint64_t> values;
+    for (uint64_t i = 0; i < 65536; i += 1 + i % 7) {  // bitset
+        values.push_back(i);
+    }
+    for (uint64_t i = 0; i < 1000; i++) {  // array
+        values.push_back(65536 + 3 * i + (i % 5 == 0));
+    }
+    for (uint64_t i = 0; i < 9000; i++) {  // run
+        values.push_back((1ULL << 32) + i + 1000 * (i / 3000));
+    }
+    for (uint64_t i = 0; i < 20000; i++) {  // bitset with empty words
+        values.push_back((2ULL << 32) + 2 * i + 500 * (i / 1000));
+    }
+    const size_t card = values.size();
+    roaring64_bitmap_t* r = roaring64_bitmap_of_ptr(card, values.data());
+    roaring64_bitmap_run_optimize(r);
+    std::vector<uint64_t> reversed(values.rbegin(), values.rend());
+    const size_t size = roaring64_bitmap_portable_size_in_bytes(r);
+
+    for (size_t offset = 0; offset < 8; offset++) {
+        std::vector<char> storage(size + offset);
+        char* buf = storage.data() + offset;
+        assert_int_equal(roaring64_bitmap_portable_serialize(r, buf), size);
+        roaring64_bitmap_t* v =
+            roaring64_bitmap_portable_deserialize_frozen(buf, size);
+        assert_non_null(v);
+
+        // One value at a time.
+        std::vector<uint64_t> read;
+        roaring64_iterator_t* it = roaring64_iterator_create(v);
+        while (roaring64_iterator_has_value(it)) {
+            read.push_back(roaring64_iterator_value(it));
+            roaring64_iterator_advance(it);
+        }
+        assert_vector_equal(read, values);
+        read.clear();
+        roaring64_iterator_reinit_last(v, it);
+        while (roaring64_iterator_has_value(it)) {
+            read.push_back(roaring64_iterator_value(it));
+            roaring64_iterator_previous(it);
+        }
+        assert_vector_equal(read, reversed);
+
+        // By blocks which end inside the containers.
+        std::vector<uint64_t> block(777);
+        read.clear();
+        roaring64_iterator_reinit(v, it);
+        while (roaring64_iterator_has_value(it)) {
+            uint64_t n =
+                roaring64_iterator_read(it, block.data(), block.size());
+            read.insert(read.end(), block.begin(), block.begin() + n);
+        }
+        assert_vector_equal(read, values);
+        read.clear();
+        roaring64_iterator_reinit_last(v, it);
+        while (roaring64_iterator_has_value(it)) {
+            uint64_t n = roaring64_iterator_read_backward(it, block.data(),
+                                                          block.size());
+            read.insert(read.end(), block.begin(), block.begin() + n);
+        }
+        assert_vector_equal(read, reversed);
+
+        // By ranges.
+        roaring64_range_closed_t range;
+        read.clear();
+        roaring64_iterator_reinit(v, it);
+        while (roaring64_iterator_read_ranges(it, &range, 1) == 1) {
+            for (uint64_t x = range.min; x <= range.max; x++) {
+                read.push_back(x);
+            }
+        }
+        assert_vector_equal(read, values);
+        read.clear();
+        roaring64_iterator_reinit_last(v, it);
+        while (roaring64_iterator_read_prev_ranges(it, &range, 1) == 1) {
+            for (uint64_t x = range.max + 1; x-- > range.min;) {
+                read.push_back(x);
+            }
+        }
+        assert_vector_equal(read, reversed);
+
+        roaring64_iterator_free(it);
+        roaring64_bitmap_free(v);
+    }
+    roaring64_bitmap_free(r);
+#endif
+}
+
 void check_frozen_serialization(roaring64_bitmap_t* r1) {
     roaring64_bitmap_shrink_to_fit(r1);
     assert_r64_valid(r1);
@@ -4481,6 +4572,7 @@ int main() {
         cmocka_unit_test(test_add_offset),
         cmocka_unit_test(test_portable_serialize),
         cmocka_unit_test(test_portable_deserialize_frozen_unaligned),
+        cmocka_unit_test(test_portable_deserialize_frozen_unaligned_iterator),
         cmocka_unit_test(test_frozen_serialize),
         cmocka_unit_test(test_iterate),
         cmocka_unit_test(test_to_uint64_array),
