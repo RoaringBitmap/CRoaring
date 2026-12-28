@@ -106,6 +106,10 @@ bool roaring_bitmap_init_with_capacity(roaring_bitmap_t *r, uint32_t cap) {
     return ra_init_with_capacity(&r->high_low_container, cap);
 }
 
+// This is the body of the loop of roaring_bitmap_add_many: it is slower when it
+// is not inlined. Its size is close to the limit of clang, which may inline it
+// or not depending on the rest of the source file.
+CROARING_ALWAYS_INLINE
 static inline void add_bulk_impl(roaring_bitmap_t *r,
                                  roaring_bulk_context_t *context,
                                  uint32_t val) {

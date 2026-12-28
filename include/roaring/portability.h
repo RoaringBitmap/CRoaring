@@ -424,6 +424,14 @@ static inline int roaring_hamming(uint64_t x) {
 #define CROARING_UNTARGET_AVX512
 #endif
 
+// Inline a function even if the compiler finds it too large. To be used, along
+// with inline, only where the gain is measured.
+#if defined(__GNUC__) || defined(__clang__)
+#define CROARING_ALWAYS_INLINE __attribute__((always_inline))
+#else
+#define CROARING_ALWAYS_INLINE
+#endif
+
 // Allow unaligned memory access
 #if defined(__GNUC__) || defined(__clang__)
 #define CROARING_ALLOW_UNALIGNED __attribute__((no_sanitize("alignment")))
