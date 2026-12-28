@@ -236,7 +236,7 @@ void array_container_andnot(const array_container_t *array_1,
     const int32_t card_max = card_1 < card_2 ? card_2 : card_1;
     const bool skewed = card_min < 8 || card_min * 128 < card_max;
     if (!skewed && (croaring_hardware_support() & ROARING_SUPPORTS_AVX2) &&
-        (out != array_1) && (out != array_2)) {
+        (out != array_2)) {
         out->cardinality = difference_vector16(
             array_1->array, array_1->cardinality, array_2->array,
             array_2->cardinality, out->array);

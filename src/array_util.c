@@ -744,6 +744,8 @@ int32_t difference_vector16(const uint16_t *A, size_t s_a, const uint16_t *B,
                 __m128i sm16 = _mm_loadu_si128((const __m128i *)shuffle_mask16 +
                                                bitmask_belongs_to_difference);
                 __m128i p = _mm_shuffle_epi8(v_a, sm16);
+                // C may be A: count <= i_a, so this only overwrites values of A
+                // that were already loaded.
                 _mm_storeu_si128((__m128i *)&C[count], p);  // can overflow
                 count += _mm_popcnt_u32(bitmask_belongs_to_difference);
                 // we advance a

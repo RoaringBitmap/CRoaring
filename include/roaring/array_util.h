@@ -357,7 +357,8 @@ uint32_t xor_vector16(const uint16_t *array1, uint32_t length1,
                       uint16_t *output);
 
 /**
- * A fast SSE-based difference function.
+ * A fast SSE-based difference function. C may be the same as A, but it must not
+ * overlap B.
  */
 int32_t difference_vector16(const uint16_t *A, size_t s_a, const uint16_t *B,
                             size_t s_b, uint16_t *C);
