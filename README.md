@@ -1347,6 +1347,8 @@ Justin Whear contributed a Zig wrapper, located at [https://github.com/jwhear/ro
 
 Goldy developed an R wrapper, **roaring**, available at [https://github.com/Shadow-Blades/roaring](https://github.com/Shadow-Blades/roaring).
 
+Pedro Baltazar developed another R wrapper, **zuroar**, available at [https://github.com/pedrobtz/zuroar](https://github.com/pedrobtz/zuroar).
+
 
 # Mailing list/discussion group
 
