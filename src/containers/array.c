@@ -218,36 +218,6 @@ void array_container_union(const array_container_t *array_1,
         array_1->array, card_1, array_2->array, card_2, out->array);
 }
 
-#if CROARING_IS_X64
-// Removes the values of b from a, in place, and returns the new cardinality.
-// Requires AVX2.
-CROARING_ALLOW_UNALIGNED
-static int32_t avx2_array_difference_inplace(uint16_t *a, int32_t card_a,
-                                             const uint16_t *b,
-                                             int32_t card_b) {
-    if (card_a == 0 || card_b == 0) return card_a;
-    // Skip the values of each side that are smaller than all of the other
-    // side: difference_vector16 would rewrite those of a.
-    const int32_t start_a = advanceUntil(a, -1, card_a, b[0]);
-    if (start_a == card_a) return card_a;
-    const int32_t start_b = advanceUntil(b, -1, card_b, a[start_a]);
-    if (start_b == card_b) return card_a;
-    a += start_a;
-    b += start_b;
-    card_a -= start_a;
-    card_b -= start_b;
-    // The scalar code gallops when the sizes differ. As it does not move the
-    // values that stay in place, it wins sooner than with a distinct output.
-    const int32_t card_min = card_a < card_b ? card_a : card_b;
-    const int32_t card_max = card_a < card_b ? card_b : card_a;
-    if (card_min < 8 ||
-        card_min * CROARING_SKEWED_VECTOR_MERGE_RATIO < card_max) {
-        return start_a + difference_uint16(a, card_a, b, card_b, a);
-    }
-    return start_a + difference_vector16(a, card_a, b, card_b, a);
-}
-#endif
-
 /* Computes the  difference of array1 and array2 and write the result
  * to array out.
  * Array out does not need to be distinct from array_1
@@ -260,7 +230,7 @@ void array_container_andnot(const array_container_t *array_1,
 #if CROARING_IS_X64
     if (out == array_1 && out != array_2 &&
         (croaring_hardware_support() & ROARING_SUPPORTS_AVX2)) {
-        out->cardinality = avx2_array_difference_inplace(
+        out->cardinality = difference_vector16_inplace(
             out->array, out->cardinality, array_2->array, array_2->cardinality);
         return;
     }

@@ -357,11 +357,19 @@ uint32_t xor_vector16(const uint16_t *array1, uint32_t length1,
                       uint16_t *output);
 
 /**
- * A fast SSE-based difference function. C may be the same as A, but it must not
- * overlap B.
+ * A fast SSE-based difference function.
  */
 int32_t difference_vector16(const uint16_t *A, size_t s_a, const uint16_t *B,
                             size_t s_b, uint16_t *C);
+
+/**
+ * Removes the values of b from a, in place, and returns the new cardinality.
+ * The arrays must not overlap. Unlike difference_vector16, it skips the ranges
+ * where only one of the arrays has values, like difference_uint16. Requires
+ * AVX2.
+ */
+int32_t difference_vector16_inplace(uint16_t *a, int32_t card_a,
+                                    const uint16_t *b, int32_t card_b);
 
 /**
  * Generic union function, returns just the cardinality.

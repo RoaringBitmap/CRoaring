@@ -606,11 +606,16 @@ DEFINE_TEST(andnot_inplace_test) {
     const int ncards = (int)(sizeof(cards) / sizeof(cards[0]));
     // Values in [offset, offset + limit), with one offset for each side: from
     // nearly identical sets to disjoint ones, one after the other or not.
-    static const uint32_t limits[] = {4200, 10000, 65536, 6000, 6000, 6000};
+    static const uint32_t limits[] = {4200, 10000, 65536, 6000,
+                                      6000, 6000,  3000,  3000};
     static const uint32_t offsets[][2] = {{0, 0},    {0, 0},     {0, 0},
-                                          {3000, 0}, {0, 40000}, {40000, 0}};
+                                          {3000, 0}, {0, 40000}, {40000, 0},
+                                          {0, 0},    {0, 7000}};
+    // For the last two, there are three such ranges, this far apart: there are
+    // gaps to jump over.
+    static const uint32_t gaps[] = {0, 0, 0, 0, 0, 0, 25000, 14000};
     uint32_t seed = 1;
-    for (int l = 0; l < 6; l++) {
+    for (int l = 0; l < 8; l++) {
         for (int i = 0; i < ncards; i++) {
             for (int j = 0; j < ncards; j++) {
                 for (int rep = 0; rep < 4; rep++) {
@@ -626,6 +631,7 @@ DEFINE_TEST(andnot_inplace_test) {
                             seed = seed * 1664525 + 1013904223;
                             array_container_add(
                                 sets[s], (uint16_t)(offsets[l][s] +
+                                                    (seed >> 28) % 3 * gaps[l] +
                                                     (seed >> 8) % limits[l]));
                         }
                     }
