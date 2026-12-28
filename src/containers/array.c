@@ -550,6 +550,32 @@ void array_container_printf_as_uint32_array(const array_container_t *v,
     }
 }
 
+// GCC only vectorizes at -O2 since version 12. With AVX2, we leave the loop to
+// the compiler, which uses wider vectors at -O3.
+#if CROARING_IS_X64 && defined(__GNUC__) && !defined(__clang__) && \
+    __GNUC__ < 12 && !defined(__AVX2__)
+#define CROARING_VALIDATE_ARRAY_SSE2 1
+
+// Whether each value is larger than the previous one.
+CROARING_ALLOW_UNALIGNED
+static bool sse2_array_is_increasing(const uint16_t *array, int32_t card) {
+    __m128i bad = _mm_setzero_si128();
+    int32_t i = 1;
+    for (; i + 8 <= card; i += 8) {
+        __m128i cur = _mm_loadu_si128((const __m128i *)(array + i));
+        __m128i prev = _mm_loadu_si128((const __m128i *)(array + i - 1));
+        // the saturated difference is zero unless cur > prev
+        bad = _mm_or_si128(bad, _mm_cmpeq_epi16(_mm_subs_epu16(cur, prev),
+                                                _mm_setzero_si128()));
+    }
+    int out_of_order = _mm_movemask_epi8(bad);
+    for (; i < card; ++i) {
+        out_of_order |= (array[i] <= array[i - 1]);
+    }
+    return out_of_order == 0;
+}
+#endif
+
 /*
  * Validate the container. Returns true if valid.
  */
@@ -580,12 +606,17 @@ bool array_container_validate(const array_container_t *v, const char **reason) {
         *reason = "NULL array pointer";
         return false;
     }
+#if CROARING_VALIDATE_ARRAY_SSE2
+    const bool out_of_order =
+        !sse2_array_is_increasing(v->array, v->cardinality);
+#else
     // No early exit, so that compilers can vectorize the loop.
     const uint16_t *array = v->array;
     uint16_t out_of_order = 0;
     for (int i = 1; i < v->cardinality; ++i) {
         out_of_order |= (uint16_t)(array[i] <= array[i - 1]);
     }
+#endif
     if (out_of_order) {
         *reason = "array elements not strictly increasing";
         return false;
