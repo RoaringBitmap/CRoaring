@@ -228,6 +228,12 @@ void array_container_andnot(const array_container_t *array_1,
     if (out->capacity < array_1->cardinality)
         array_container_grow(out, array_1->cardinality, false);
 #if CROARING_IS_X64
+    if (out == array_1 && out != array_2 &&
+        (croaring_hardware_support() & ROARING_SUPPORTS_AVX2)) {
+        out->cardinality = difference_vector16_inplace(
+            out->array, out->cardinality, array_2->array, array_2->cardinality);
+        return;
+    }
     // difference_vector16 only vectorizes while 8 values remain on each
     // side, and loses to the galloping scalar code when one side is
     // much shorter.

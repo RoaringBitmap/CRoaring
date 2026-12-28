@@ -627,6 +627,72 @@ DEFINE_TEST(shrink_to_fit_failed_realloc_test) {
     array_container_free(B);
 }
 
+// The difference written over its first operand must be the same as the one
+// written elsewhere, and both must match a simple merge.
+DEFINE_TEST(andnot_inplace_test) {
+    static const int cards[] = {0,  1,  7,  8,   9,   15,   16,  17,
+                                31, 64, 65, 100, 513, 1000, 4096};
+    const int ncards = (int)(sizeof(cards) / sizeof(cards[0]));
+    // Values in [offset, offset + limit), with one offset for each side: from
+    // nearly identical sets to disjoint ones, one after the other or not.
+    static const uint32_t limits[] = {4200, 10000, 65536, 6000,
+                                      6000, 6000,  3000,  3000};
+    static const uint32_t offsets[][2] = {{0, 0},    {0, 0},     {0, 0},
+                                          {3000, 0}, {0, 40000}, {40000, 0},
+                                          {0, 0},    {0, 7000}};
+    // For the last two, there are three such ranges, this far apart: there are
+    // gaps to jump over.
+    static const uint32_t gaps[] = {0, 0, 0, 0, 0, 0, 25000, 14000};
+    uint32_t seed = 1;
+    for (int l = 0; l < 8; l++) {
+        for (int i = 0; i < ncards; i++) {
+            for (int j = 0; j < ncards; j++) {
+                for (int rep = 0; rep < 4; rep++) {
+                    array_container_t* sets[2];
+                    const int want[2] = {cards[i], cards[j]};
+                    for (int s = 0; s < 2; s++) {
+                        sets[s] = array_container_create();
+                        // Zero is a special case in the vectorized code.
+                        if (((rep >> s) & 1) && want[s] > 0) {
+                            array_container_add(sets[s], 0);
+                        }
+                        while (sets[s]->cardinality < want[s]) {
+                            seed = seed * 1664525 + 1013904223;
+                            array_container_add(
+                                sets[s], (uint16_t)(offsets[l][s] +
+                                                    (seed >> 28) % 3 * gaps[l] +
+                                                    (seed >> 8) % limits[l]));
+                        }
+                    }
+                    array_container_t* expected = array_container_create();
+                    for (int k = 0; k < sets[0]->cardinality; k++) {
+                        const uint16_t v = sets[0]->array[k];
+                        if (!array_container_contains(sets[1], v)) {
+                            array_container_append(expected, v);
+                        }
+                    }
+                    array_container_t* out = array_container_create();
+                    array_container_andnot(sets[0], sets[1], out);
+                    assert_true(array_container_equals(expected, out));
+                    // No spare capacity, so that sanitizers see any write past
+                    // the end.
+                    array_container_t* inplace =
+                        array_container_create_given_capacity(want[0]);
+                    if (want[0] > 0) array_container_copy(sets[0], inplace);
+                    array_container_andnot(inplace, sets[1], inplace);
+                    assert_true(array_container_equals(expected, inplace));
+
+                    array_container_free(inplace);
+                    array_container_free(out);
+                    array_container_free(expected);
+                    array_container_free(sets[0]);
+                    array_container_free(sets[1]);
+                }
+            }
+        }
+    }
+}
+
 int main() {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(mini_fuzz_array_container_intersection_inplace),
@@ -636,6 +702,7 @@ int main() {
         cmocka_unit_test(add_contains_test),
         cmocka_unit_test(and_or_test),
         cmocka_unit_test(intersection_exact_capacity_test),
+        cmocka_unit_test(andnot_inplace_test),
         cmocka_unit_test(to_uint32_array_test),
         cmocka_unit_test(to_uint32_array_small_test),
         cmocka_unit_test(select_test),

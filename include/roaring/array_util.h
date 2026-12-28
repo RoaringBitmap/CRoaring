@@ -363,6 +363,15 @@ int32_t difference_vector16(const uint16_t *A, size_t s_a, const uint16_t *B,
                             size_t s_b, uint16_t *C);
 
 /**
+ * Removes the values of b from a, in place, and returns the new cardinality.
+ * The arrays must not overlap. Unlike difference_vector16, it skips the ranges
+ * where only one of the arrays has values, like difference_uint16. Requires
+ * AVX2.
+ */
+int32_t difference_vector16_inplace(uint16_t *a, int32_t card_a,
+                                    const uint16_t *b, int32_t card_b);
+
+/**
  * Generic union function, returns just the cardinality.
  */
 size_t union_uint32_card(const uint32_t *set_1, size_t size_1,

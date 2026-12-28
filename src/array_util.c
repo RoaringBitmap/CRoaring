@@ -1464,6 +1464,96 @@ int difference_uint16(const uint16_t *a1, int length1, const uint16_t *a2,
     return k;
 }
 
+#if CROARING_IS_X64
+// When difference_vector16_inplace goes through this many values of an array
+// without moving in the other one, it tries to jump. Jumping sooner would slow
+// down the arrays of similar sizes.
+enum { DIFFERENCE_JUMP_AFTER = 32 };
+
+CROARING_TARGET_AVX2
+// The number of values in v that are no larger than max, given that v is
+// sorted.
+static inline size_t count_no_larger_epu16(__m128i v, uint16_t max) {
+    const __m128i m = _mm_set1_epi16((short)max);
+    const __m128i no_larger = _mm_cmpeq_epi16(_mm_max_epu16(v, m), m);
+    return (size_t)_mm_popcnt_u32((unsigned)_mm_movemask_epi8(no_larger)) / 2;
+}
+
+CROARING_ALLOW_UNALIGNED
+int32_t difference_vector16_inplace(uint16_t *a, int32_t card_a,
+                                    const uint16_t *b, int32_t card_b) {
+    const size_t n_a = (size_t)card_a, n_b = (size_t)card_b;
+    // Invariant: k <= i. Every write goes to a[k..], and only reaches values of
+    // a that are no longer needed.
+    size_t i = 0, j = 0, k = 0;
+    // Only the first value may be zero. We handle it here because _mm_cmpistrm
+    // stops at the first zero.
+    if (n_a > 0 && n_b > 0) {
+        i = (a[0] == 0);
+        j = (b[0] == 0);
+        k = i & (j ^ 1);
+    }
+    // Which of the values a[i], ..., a[i + 7] were found in b so far.
+    int found = 0;
+    // The value of i when j last changed, and the value of j when i did.
+    size_t last_i = i, last_j = j;
+    const bool skewed = n_a * CROARING_SKEWED_VECTOR_MERGE_RATIO < n_b ||
+                        n_b * CROARING_SKEWED_VECTOR_MERGE_RATIO < n_a;
+    while (!skewed && i + 8 <= n_a && j + 8 <= n_b) {
+        const __m128i v_a = _mm_loadu_si128((const __m128i *)(a + i));
+        const __m128i v_b = _mm_loadu_si128((const __m128i *)(b + j));
+        const uint16_t a_max = a[i + 7], b_max = b[j + 7];
+        found |= _mm_cvtsi128_si32(_mm_cmpistrm(
+            v_b, v_a, _SIDD_UWORD_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_BIT_MASK));
+        if (a_max <= b_max) {
+            // Done with this block of a.
+            const int keep = found ^ 0xFF;
+            const __m128i shuffle =
+                _mm_loadu_si128((const __m128i *)shuffle_mask16 + keep);
+            _mm_storeu_si128((__m128i *)(a + k),
+                             _mm_shuffle_epi8(v_a, shuffle));
+            k += (size_t)_mm_popcnt_u32((unsigned)keep);
+            i += 8;
+            found = 0;
+            last_j = j;
+            if (b_max == a_max) {
+                j += 8;
+                last_i = i;
+            } else if (i - last_i >= DIFFERENCE_JUMP_AFTER) {
+                // Keep all of the values smaller than the next value of b.
+                const uint16_t v = b[j + count_no_larger_epu16(v_b, a_max)];
+                const size_t next = croaring_gallop_uint16(a, i, n_a, v);
+                if (k != i) memmove(a + k, a + i, (next - i) * sizeof(*a));
+                k += next - i;
+                i = next;
+                last_i = i;
+            }
+        } else {
+            j += 8;
+            last_i = i;
+            if (j - last_j >= DIFFERENCE_JUMP_AFTER) {
+                // Skip all of the values smaller than the next value of a.
+                const uint16_t v = a[i + count_no_larger_epu16(v_a, b_max)];
+                j = croaring_gallop_uint16(b, j, n_b, v);
+                last_j = j;
+            }
+        }
+    }
+    if (found != 0) {
+        // Fewer than 8 values remain in b. Move the values of the block that
+        // were not found to its end, and continue from there.
+        size_t start = i + 8;
+        for (int bit = 7; bit >= 0; bit--) {
+            if (((found >> bit) & 1) == 0) a[--start] = a[i + (size_t)bit];
+        }
+        i = start;
+    }
+    return (int32_t)k + difference_uint16(a + i, (int)(n_a - i), b + j,
+                                          (int)(n_b - j), a + k);
+}
+CROARING_UNTARGET_AVX2
+#endif
+
 CROARING_ALLOW_UNALIGNED
 int32_t xor_uint16(const uint16_t *array_1, int32_t card_1,
                    const uint16_t *array_2, int32_t card_2, uint16_t *out) {
