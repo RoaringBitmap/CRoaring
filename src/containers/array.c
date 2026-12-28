@@ -580,11 +580,25 @@ bool array_container_validate(const array_container_t *v, const char **reason) {
         *reason = "NULL array pointer";
         return false;
     }
-    // No early exit, so that compilers can vectorize the loop.
+    // No early exit, so that compilers can vectorize the scalar loop. On x64,
+    // we do not rely on it: GCC 11 only does so at -O3.
     const uint16_t *array = v->array;
-    uint16_t out_of_order = 0;
-    for (int i = 1; i < v->cardinality; ++i) {
-        out_of_order |= (uint16_t)(array[i] <= array[i - 1]);
+    const int32_t card = v->cardinality;
+    int32_t i = 1;
+    uint64_t out_of_order = 0;
+#if CROARING_IS_X64
+    __m128i bad = _mm_setzero_si128();
+    for (; i + 8 <= card; i += 8) {
+        __m128i cur = _mm_loadu_si128((const __m128i *)(array + i));
+        __m128i prev = _mm_loadu_si128((const __m128i *)(array + i - 1));
+        // the saturated difference is zero unless cur > prev
+        bad = _mm_or_si128(bad, _mm_cmpeq_epi16(_mm_subs_epu16(cur, prev),
+                                                _mm_setzero_si128()));
+    }
+    out_of_order = (uint64_t)_mm_movemask_epi8(bad);
+#endif
+    for (; i < card; ++i) {
+        out_of_order |= (uint64_t)(array[i] <= array[i - 1]);
     }
     if (out_of_order) {
         *reason = "array elements not strictly increasing";

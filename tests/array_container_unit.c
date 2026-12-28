@@ -377,6 +377,35 @@ DEFINE_TEST(run_optimize_array_choice_test) {
     }
 }
 
+// Every position must be checked, whatever the length.
+DEFINE_TEST(validate_order_test) {
+    for (int card = 1; card <= 70; card++) {
+        array_container_t* c = array_container_create_given_capacity(card);
+        // Values on both sides of 32768, up to 65535.
+        for (int k = 0; k < card; k++) {
+            array_container_append(c,
+                                   (uint16_t)(65535 - 1000 * (card - 1 - k)));
+        }
+        if (card > 65) {
+            for (int k = 0; k < card; k++) {
+                c->array[k] = (uint16_t)(32768 - card / 2 + k);
+            }
+        }
+        const char* reason = NULL;
+        assert_true(array_container_validate(c, &reason));
+        for (int k = 1; k < card; k++) {
+            const uint16_t saved = c->array[k];
+            c->array[k] = c->array[k - 1];  // a duplicate
+            assert_false(array_container_validate(c, &reason));
+            c->array[k] = (uint16_t)(c->array[k - 1] - 1);  // a decrease
+            assert_false(array_container_validate(c, &reason));
+            c->array[k] = saved;
+        }
+        assert_true(array_container_validate(c, &reason));
+        array_container_free(c);
+    }
+}
+
 DEFINE_TEST(capacity_test) {
     array_container_t* array = array_container_create();
     for (uint32_t i = 0; i < DEFAULT_MAX_SIZE; i++) {
@@ -612,6 +641,7 @@ int main() {
         cmocka_unit_test(select_test),
         cmocka_unit_test(capacity_test),
         cmocka_unit_test(number_of_runs_test),
+        cmocka_unit_test(validate_order_test),
         cmocka_unit_test(run_optimize_array_choice_test),
         cmocka_unit_test_teardown(shrink_to_fit_answers_bytes_test,
                                   test_reset_memory_hook_teardown),
