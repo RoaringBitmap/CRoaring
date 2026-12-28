@@ -604,10 +604,13 @@ DEFINE_TEST(andnot_inplace_test) {
     static const int cards[] = {0,  1,  7,  8,   9,   15,   16,  17,
                                 31, 64, 65, 100, 513, 1000, 4096};
     const int ncards = (int)(sizeof(cards) / sizeof(cards[0]));
-    // Values below the limit: from nearly identical sets to disjoint ones.
-    static const uint32_t limits[] = {4200, 10000, 65536};
+    // Values in [offset, offset + limit), with one offset for each side: from
+    // nearly identical sets to disjoint ones, one after the other or not.
+    static const uint32_t limits[] = {4200, 10000, 65536, 6000, 6000, 6000};
+    static const uint32_t offsets[][2] = {{0, 0},    {0, 0},     {0, 0},
+                                          {3000, 0}, {0, 40000}, {40000, 0}};
     uint32_t seed = 1;
-    for (int l = 0; l < 3; l++) {
+    for (int l = 0; l < 6; l++) {
         for (int i = 0; i < ncards; i++) {
             for (int j = 0; j < ncards; j++) {
                 for (int rep = 0; rep < 4; rep++) {
@@ -622,7 +625,8 @@ DEFINE_TEST(andnot_inplace_test) {
                         while (sets[s]->cardinality < want[s]) {
                             seed = seed * 1664525 + 1013904223;
                             array_container_add(
-                                sets[s], (uint16_t)((seed >> 8) % limits[l]));
+                                sets[s], (uint16_t)(offsets[l][s] +
+                                                    (seed >> 8) % limits[l]));
                         }
                     }
                     array_container_t* expected = array_container_create();
