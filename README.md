@@ -1315,6 +1315,8 @@ You can install it via npm with the following command:
 npm install roaring
 ```
 
+There is also [jsroaring](https://github.com/RoaringBitmap/jsroaring), an independent implementation in pure JavaScript: it is not a wrapper, but it reads and writes the same portable formats (32-bit and 64-bit).
+
 ## Swift
 
 Jérémie Piotte authored the [Swift wrapper](https://github.com/RoaringBitmap/SwiftRoaring).
