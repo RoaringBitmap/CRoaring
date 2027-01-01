@@ -30,8 +30,8 @@ namespace internal {
 extern inline int32_t binarySearch(const uint16_t *array, int32_t lenarray,
                                    uint16_t ikey);
 
-#if CROARING_IS_X64
-// used by intersect_vector16
+#if CROARING_IS_X64 || CROARING_NEON_ARRAY_FILTER
+// Byte permutations for compacting any subset of eight 16-bit values.
 ALIGNED(0x1000)
 static const uint8_t shuffle_mask16[] = {
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
@@ -376,7 +376,9 @@ static const uint8_t shuffle_mask16[] = {
     6,    7,    8,    9,    10,   11,   12,   13,   14,   15,   0xFF, 0xFF,
     0,    1,    2,    3,    4,    5,    6,    7,    8,    9,    10,   11,
     12,   13,   14,   15};
+#endif
 
+#if CROARING_IS_X64
 CROARING_TARGET_AVX2
 /**
  * Writes the values of v_a that are also in v_b to out and returns their
@@ -1552,6 +1554,155 @@ int32_t difference_vector16_inplace(uint16_t *a, int32_t card_a,
                                           (int)(n_b - j), a + k);
 }
 CROARING_UNTARGET_AVX2
+#elif CROARING_NEON_ARRAY_FILTER
+// A portable bitmap can start at any byte offset.
+static inline uint16x8_t neon_loadu_u16(const uint16_t *p) {
+    return vreinterpretq_u16_u8(vld1q_u8((const uint8_t *)p));
+}
+
+// Each lane of a sees every lane of b exactly once.
+static inline uint16x8_t neon_matches_u16(uint16x8_t a, uint16x8_t b) {
+    const uint16x8_t m01 =
+        vorrq_u16(vceqq_u16(a, b), vceqq_u16(a, vextq_u16(b, b, 1)));
+    const uint16x8_t m23 = vorrq_u16(vceqq_u16(a, vextq_u16(b, b, 2)),
+                                     vceqq_u16(a, vextq_u16(b, b, 3)));
+    const uint16x8_t m45 = vorrq_u16(vceqq_u16(a, vextq_u16(b, b, 4)),
+                                     vceqq_u16(a, vextq_u16(b, b, 5)));
+    const uint16x8_t m67 = vorrq_u16(vceqq_u16(a, vextq_u16(b, b, 6)),
+                                     vceqq_u16(a, vextq_u16(b, b, 7)));
+    return vorrq_u16(vorrq_u16(m01, m23), vorrq_u16(m45, m67));
+}
+
+// If one block spans eight or more blocks of the other array, galloping
+// can skip most of them. For shorter gaps a single step is cheaper.
+enum { NEON_LOOKAHEAD = 64 };
+
+static inline bool neon_range_below(const uint16_t *values, size_t pos,
+                                    size_t len, uint16_t key) {
+    return pos + NEON_LOOKAHEAD <= len &&
+           croaring_loadu_u16(values + pos + NEON_LOOKAHEAD - 1) < key;
+}
+
+// The first index with a value greater than key, or eight if none.
+static inline size_t neon_count_le_u16(uint16x8_t v, uint16_t key) {
+    return vaddvq_u16(vshrq_n_u16(vcleq_u16(v, vdupq_n_u16(key)), 15));
+}
+
+// For each block of a, accumulate matches across all overlapping blocks of
+// b before writing a back. Intersection keeps the matches, difference keeps
+// the other lanes. Only complete blocks are loaded or stored.
+static inline int32_t neon_filter_inplace(uint16_t *a, size_t na,
+                                          const uint16_t *b, size_t nb,
+                                          bool subtract) {
+    size_t i = 0, j = 0;
+
+    // As in the scalar merge, skip four values when they all precede
+    // the other array. Leave longer gaps to the eight-value loop below.
+    // Skipped values of a are already in place for the difference.
+    while (i + 8 <= na && j + 8 <= nb) {
+        const uint16_t b_min = croaring_loadu_u16(b + j);
+        if (a[i + 3] < b_min) {
+            if (a[i + 7] < b_min) break;
+            i += 4;
+        }
+        if (croaring_loadu_u16(b + j + 3) >= a[i] ||
+            croaring_loadu_u16(b + j + 7) < a[i]) {
+            break;
+        }
+        j += 4;
+    }
+    size_t k = subtract ? i : 0;
+
+    // Adding selected weights gives a lane mask in the low byte and a
+    // count in the high byte. The low bits are distinct, so no carry.
+    const uint16_t weights[] = {0x101, 0x102, 0x104, 0x108,
+                                0x110, 0x120, 0x140, 0x180};
+    // If all eight lanes match, intersection keeps all the weights
+    // (eight values and mask 0xff) and difference keeps none.
+    const uint16_t full_match = subtract ? 0 : 0x8ff;
+    while (i + 8 <= na && j + 8 <= nb) {
+        if (memcmp(a + i, b + j, 8 * sizeof(*a)) == 0) {
+            if (!subtract) {
+                if (k != i) memmove(a + k, a + i, 8 * sizeof(*a));
+                k += 8;
+            }
+            i += 8;
+            j += 8;
+            continue;
+        }
+        const uint16_t a_max = a[i + 7], b_min = croaring_loadu_u16(b + j);
+        if (a_max < b_min) {
+            size_t next = i + 8;
+            if (neon_range_below(a, i, na, b_min)) {
+                next = croaring_gallop_uint16(a, i + NEON_LOOKAHEAD, na, b_min);
+            }
+            if (subtract) {
+                if (k != i) memmove(a + k, a + i, (next - i) * sizeof(*a));
+                k += next - i;
+            }
+            i = next;
+            continue;
+        }
+        if (croaring_loadu_u16(b + j + 7) < a[i]) {
+            if (neon_range_below(b, j, nb, a[i])) {
+                j = croaring_gallop_uint16(b, j + NEON_LOOKAHEAD, nb, a[i]);
+            } else {
+                j += 8;
+            }
+            continue;
+        }
+        const uint16x8_t va = vld1q_u16(a + i);
+        uint16x8_t vb = neon_loadu_u16(b + j);
+        uint16x8_t found = neon_matches_u16(va, vb);
+        while (croaring_loadu_u16(b + j + 7) < a_max && j + 8 < nb) {
+            size_t next = j + 8;
+            if (neon_range_below(b, j, nb, a_max)) {
+                // b_max < a_max, so a still has a larger value in this block.
+                const uint16_t b_max = croaring_loadu_u16(b + j + 7);
+                const uint16_t key = a[i + neon_count_le_u16(va, b_max)];
+                next = croaring_gallop_uint16(b, next, nb, key);
+            }
+            // Overlap the last block of b to stay in bounds. Seeing a match
+            // twice does not change its bit.
+            j = next < nb - 8 ? next : nb - 8;
+            vb = neon_loadu_u16(b + j);
+            found = vorrq_u16(found, neon_matches_u16(va, vb));
+        }
+        const uint16x8_t keep = subtract ? vmvnq_u16(found) : found;
+        const uint16_t selected =
+            vaddvq_u16(vandq_u16(keep, vld1q_u16(weights)));
+        // Normally reuse a partially consumed block of b. Advance exactly
+        // to the next value when this can expose an equal run or a long gap.
+        const uint16_t b_max = croaring_loadu_u16(b + j + 7);
+        if (selected == full_match || neon_range_below(a, i, na, b_max)) {
+            j += neon_count_le_u16(vb, a_max);
+        } else if (i + 8 < na && b_max < a[i + 8]) {
+            j += 8;
+        }
+        const uint8x16_t shuffle =
+            vld1q_u8(shuffle_mask16 + 16 * (selected & 255));
+        // k <= i, so this store ends before the first unread value of a.
+        vst1q_u8((uint8_t *)(a + k),
+                 vqtbl1q_u8(vreinterpretq_u8_u16(va), shuffle));
+        k += selected >> 8;
+        i += 8;
+    }
+    if (subtract) {
+        return (int32_t)k + difference_uint16(a + i, (int)(na - i), b + j,
+                                              (int)(nb - j), a + k);
+    }
+    return (int32_t)k + intersect_uint16(a + i, na - i, b + j, nb - j, a + k);
+}
+
+int32_t intersect_vector16_inplace(uint16_t *a, size_t na, const uint16_t *b,
+                                   size_t nb) {
+    return neon_filter_inplace(a, na, b, nb, false);
+}
+
+int32_t difference_vector16_inplace(uint16_t *a, int32_t na, const uint16_t *b,
+                                    int32_t nb) {
+    return neon_filter_inplace(a, (size_t)na, b, (size_t)nb, true);
+}
 #endif
 
 CROARING_ALLOW_UNALIGNED

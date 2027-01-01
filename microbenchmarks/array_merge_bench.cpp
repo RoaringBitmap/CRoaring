@@ -98,12 +98,12 @@ void Sizes(benchmark::internal::Benchmark *b) {
     b->Args({2000, 2000});
 }
 
-// Balanced, disjoint arrays in one 16-bit container. Randomly partitioning
-// sorted values gives the scalar merge unpredictable advances without overlap.
+// Balanced, disjoint arrays in one 16-bit container. By default, a random
+// partition makes the scalar merge advance unpredictably.
 struct DisjointPairs {
     std::vector<roaring_bitmap_t *> left, right;
 
-    explicit DisjointPairs(size_t cardinality) {
+    explicit DisjointPairs(size_t cardinality, bool grouped = false) {
         std::mt19937 gen(1234u + static_cast<uint32_t>(cardinality));
         for (size_t p = 0; p < kPairs; ++p) {
             std::vector<uint32_t> values(1u << 16);
@@ -113,11 +113,18 @@ struct DisjointPairs {
             std::sort(values.begin(), values.end());
 
             std::vector<size_t> owners(2 * cardinality);
-            for (size_t i = 0; i < cardinality; ++i) {
-                owners[i] = 0;
-                owners[cardinality + i] = 1;
+            if (grouped) {
+                // Alternate groups of four, starting on each side equally
+                // often. The scalar merge can skip a whole group at once.
+                for (size_t i = 0; i < owners.size(); ++i)
+                    owners[i] = (i / 4 + p) % 2;
+            } else {
+                for (size_t i = 0; i < cardinality; ++i) {
+                    owners[i] = 0;
+                    owners[cardinality + i] = 1;
+                }
+                std::shuffle(owners.begin(), owners.end(), gen);
             }
-            std::shuffle(owners.begin(), owners.end(), gen);
             std::vector<uint32_t> a, b;
             a.reserve(cardinality);
             b.reserve(cardinality);
@@ -127,6 +134,8 @@ struct DisjointPairs {
                 else
                     b.push_back(values[i]);
             }
+            if (a.size() != cardinality || b.size() != cardinality)
+                std::abort();
             left.push_back(from_values(a));
             right.push_back(from_values(b));
             if (roaring_bitmap_intersect(left.back(), right.back()))
@@ -151,6 +160,36 @@ void IntersectNoMatch(benchmark::State &state) {
     state.SetItemsProcessed(state.iterations());
 }
 
+// Restore the left operand on every iteration so the input sizes stay
+// constant. Include that cost in both timings.
+template <void (*op)(roaring_bitmap_t *, const roaring_bitmap_t *)>
+void TimeFilter(benchmark::State &state,
+                const std::vector<roaring_bitmap_t *> &left,
+                const std::vector<roaring_bitmap_t *> &right) {
+    roaring_bitmap_t *out = roaring_bitmap_create();
+    size_t p = 0;
+    for (auto _ : state) {
+        if (!roaring_bitmap_overwrite(out, left[p])) std::abort();
+        op(out, right[p]);
+        benchmark::DoNotOptimize(out);
+        p = (p + 1) % kPairs;
+    }
+    roaring_bitmap_free(out);
+}
+
+template <void (*op)(roaring_bitmap_t *, const roaring_bitmap_t *),
+          bool grouped = false>
+void FilterInplace(benchmark::State &state) {
+    const size_t card = (size_t)state.range(0);
+    if (grouped) {
+        DisjointPairs pairs(card, true);
+        TimeFilter<op>(state, pairs.left, pairs.right);
+    } else {
+        Pairs pairs(card, card, false);
+        TimeFilter<op>(state, pairs.large, pairs.small);
+    }
+}
+
 void IntersectSizes(benchmark::internal::Benchmark *b) {
     for (int64_t cardinality : {8, 64, 1024, 4096}) b->Arg(cardinality);
 }
@@ -168,5 +207,17 @@ BENCHMARK(BinaryOp<roaring_bitmap_andnot, true>)
 BENCHMARK(BinaryOp<roaring_bitmap_xor, true>)->Name("Xor")->Apply(Sizes);
 BENCHMARK(BinaryOp<roaring_bitmap_and, true>)->Name("And")->Apply(Sizes);
 BENCHMARK(IntersectNoMatch)->Apply(IntersectSizes);
+BENCHMARK(FilterInplace<roaring_bitmap_and_inplace>)
+    ->Name("AndInplace")
+    ->Apply(IntersectSizes);
+BENCHMARK(FilterInplace<roaring_bitmap_andnot_inplace>)
+    ->Name("AndnotInplace")
+    ->Apply(IntersectSizes);
+BENCHMARK(FilterInplace<roaring_bitmap_and_inplace, true>)
+    ->Name("AndInplaceGrouped")
+    ->Apply(IntersectSizes);
+BENCHMARK(FilterInplace<roaring_bitmap_andnot_inplace, true>)
+    ->Name("AndnotInplaceGrouped")
+    ->Apply(IntersectSizes);
 
 BENCHMARK_MAIN();

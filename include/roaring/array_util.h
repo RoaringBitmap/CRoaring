@@ -18,6 +18,13 @@
 
 #include <roaring/portability.h>
 
+// The NEON filter uses AArch64 table lookup and little-endian byte loads.
+#if CROARING_IS_ARM64 && defined(CROARING_USENEON) && !CROARING_IS_BIG_ENDIAN
+#define CROARING_NEON_ARRAY_FILTER 1
+#else
+#define CROARING_NEON_ARRAY_FILTER 0
+#endif
+
 #if CROARING_IS_X64
 #ifndef CROARING_COMPILER_SUPPORTS_AVX512
 #error "CROARING_COMPILER_SUPPORTS_AVX512 needs to be defined."
@@ -366,7 +373,7 @@ int32_t difference_vector16(const uint16_t *A, size_t s_a, const uint16_t *B,
  * Removes the values of b from a, in place, and returns the new cardinality.
  * The arrays must not overlap. Unlike difference_vector16, it skips the ranges
  * where only one of the arrays has values, like difference_uint16. Requires
- * AVX2.
+ * AVX2 on x64 or NEON on ARM64.
  */
 int32_t difference_vector16_inplace(uint16_t *a, int32_t card_a,
                                     const uint16_t *b, int32_t card_b);
