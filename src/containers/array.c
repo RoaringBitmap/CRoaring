@@ -218,6 +218,14 @@ void array_container_union(const array_container_t *array_1,
         array_1->array, card_1, array_2->array, card_2, out->array);
 }
 
+#if CROARING_NEON_ARRAY_FILTER
+// Short or skewed inputs are better left to the scalar merge and gallop.
+static inline bool use_neon_filter(int32_t na, int32_t nb) {
+    return na >= 8 && nb >= 8 && !croaring_skewed_sizes(na, nb) &&
+           !croaring_skewed_sizes(nb, na);
+}
+#endif
+
 /* Computes the  difference of array1 and array2 and write the result
  * to array out.
  * Array out does not need to be distinct from array_1
@@ -227,6 +235,14 @@ void array_container_andnot(const array_container_t *array_1,
                             array_container_t *out) {
     if (out->capacity < array_1->cardinality)
         array_container_grow(out, array_1->cardinality, false);
+#if CROARING_NEON_ARRAY_FILTER
+    if (out == array_1 && out != array_2 &&
+        use_neon_filter(array_1->cardinality, array_2->cardinality)) {
+        out->cardinality = difference_vector16_inplace(
+            out->array, out->cardinality, array_2->array, array_2->cardinality);
+        return;
+    }
+#endif
 #if CROARING_IS_X64
     if (out == array_1 && out != array_2 &&
         (croaring_hardware_support() & ROARING_SUPPORTS_AVX2)) {
@@ -455,6 +471,13 @@ void array_container_intersection_inplace(array_container_t *src_1,
         src_1->cardinality = intersect_skewed_uint16(
             src_2->array, card_2, src_1->array, card_1, src_1->array);
     } else {
+#if CROARING_NEON_ARRAY_FILTER
+        if (use_neon_filter(card_1, card_2)) {
+            src_1->cardinality = intersect_vector16_inplace(
+                src_1->array, card_1, src_2->array, card_2);
+            return;
+        }
+#endif
 #if CROARING_IS_X64
         if (croaring_hardware_support() & ROARING_SUPPORTS_AVX2) {
             src_1->cardinality = intersect_vector16_inplace(

@@ -693,6 +693,91 @@ DEFINE_TEST(andnot_inplace_test) {
     }
 }
 
+// Exercise every way to keep lanes of an eight-value block. The second
+// block uses the complementary mask so it can overwrite part of itself.
+// Extra values in the right input spread the matches across blocks and
+// leave a long gap between two possible matches in the first block.
+DEFINE_TEST(inplace_filter_masks) {
+    enum { gap = 64 };
+    for (unsigned mask = 0; mask < 256; ++mask) {
+        array_container_t* intersection =
+            array_container_create_given_capacity(16);
+        array_container_t* difference =
+            array_container_create_given_capacity(16);
+        array_container_t* right =
+            array_container_create_given_capacity(23 + gap);
+        uint16_t common[8], unique[8];
+        int nc = 0, nu = 0;
+        for (int i = 0; i < 16; ++i) {
+            const uint16_t value = i == 15 ? UINT16_MAX : (uint16_t)(128 * i);
+            array_container_append(intersection, value);
+            array_container_append(difference, value);
+            const bool match = (mask & (1u << (i % 8))) != 0;
+            if (match == (i < 8)) {
+                array_container_append(right, value);
+                common[nc++] = value;
+            } else {
+                unique[nu++] = value;
+            }
+            if (i < 15) {
+                const int extra = i == 3 ? 1 + gap : 1;
+                for (int j = 1; j <= extra; ++j) {
+                    array_container_append(right, (uint16_t)(value + j));
+                }
+            }
+        }
+        array_container_intersection_inplace(intersection, right);
+        array_container_andnot(difference, right, difference);
+        assert_int_equal(intersection->cardinality, nc);
+        assert_int_equal(difference->cardinality, nu);
+        assert_memory_equal(intersection->array, common, sizeof(common));
+        assert_memory_equal(difference->array, unique, sizeof(unique));
+        array_container_free(intersection);
+        array_container_free(difference);
+        array_container_free(right);
+    }
+}
+
+// The arrays start with disjoint ranges and end with the same values.
+// Intersection discards the prefix. Difference keeps it in place.
+DEFINE_TEST(inplace_filter_prefix) {
+    for (int width = 1; width <= 16; ++width) {
+        for (int first = 0; first < 2; ++first) {
+            for (int tail = 0; tail <= 16; ++tail) {
+                const int prefix = 2 * width, n = prefix + tail;
+                array_container_t* left =
+                    array_container_create_given_capacity(n);
+                array_container_t* right =
+                    array_container_create_given_capacity(n);
+                for (int i = 0; i < 2 * prefix; ++i) {
+                    array_container_append(
+                        (i / width) % 2 == first ? left : right, (uint16_t)i);
+                }
+                for (int i = 0; i < tail; ++i) {
+                    const uint16_t v = (uint16_t)(2 * prefix + i);
+                    array_container_append(left, v);
+                    array_container_append(right, v);
+                }
+                array_container_t* copy = array_container_clone(left);
+                array_container_intersection_inplace(copy, right);
+                assert_int_equal(copy->cardinality, tail);
+                if (tail) {
+                    assert_memory_equal(copy->array, left->array + prefix,
+                                        tail * sizeof(uint16_t));
+                }
+                array_container_copy(left, copy);
+                array_container_andnot(copy, right, copy);
+                assert_int_equal(copy->cardinality, prefix);
+                assert_memory_equal(copy->array, left->array,
+                                    prefix * sizeof(uint16_t));
+                array_container_free(copy);
+                array_container_free(right);
+                array_container_free(left);
+            }
+        }
+    }
+}
+
 int main() {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(mini_fuzz_array_container_intersection_inplace),
@@ -703,6 +788,8 @@ int main() {
         cmocka_unit_test(and_or_test),
         cmocka_unit_test(intersection_exact_capacity_test),
         cmocka_unit_test(andnot_inplace_test),
+        cmocka_unit_test(inplace_filter_masks),
+        cmocka_unit_test(inplace_filter_prefix),
         cmocka_unit_test(to_uint32_array_test),
         cmocka_unit_test(to_uint32_array_small_test),
         cmocka_unit_test(select_test),
